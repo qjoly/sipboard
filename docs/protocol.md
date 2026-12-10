@@ -43,6 +43,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | `{"series": [{"name", "points": [[epochMs, value], ...]}], "unit", "label"}` | Line chart; `unit` is `%`, `bytes` or any text |
 | `{"switch", "label", "summary", "tap", "parts": [{"id", "label", "switch", "tap"}]}` | Switch tile; each part is a chip of its own |
 | `{"buttons": [{"label", "style", "tap"}], "detail"}` | Big buttons; `style: "primary"` stands out |
+| `{"media": {"label", "state", "title", "artist", "album", "device", "art", "duration", "position", "positionAt"}, "controls": [{"id", "tap"}]}` | Player with cover, progress and controls. `state: "playing"` moves the progress from `position` (s) read at `positionAt` (epoch ms); control ids are `previous`, `playPause`, `next` |
 | `{"condition", "temperature", "unit", "humidity", "wind", "forecast": [{"t", "day", "condition", "high", "low"}]}` | Weather; `day` overrides the day name |
 | String | Text |
 | Any other object | Key/value table |

@@ -42,7 +42,7 @@ private fun JsonObject.flag(vararg keys: String) = keys.any { (this[it] as? Json
 private val JsonPrimitive.isNumber get() = !isString && doubleOrNull != null
 
 /** Values that draw their own tile instead of sitting in a titled card. */
-fun isBare(value: JsonElement?) = (value as? JsonObject)?.get("switch") is JsonPrimitive
+fun isBare(value: JsonElement?) = (value as? JsonObject)?.let { it["switch"] is JsonPrimitive || it["media"] is JsonObject } == true
 
 @Composable
 fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
@@ -53,6 +53,7 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
             Text(value.joinToString(" · ") { (it as? JsonPrimitive)?.content ?: it.toString() }, color = Palette.fg)
         }
         is JsonObject -> when {
+            value["media"] is JsonObject -> MediaTile(value, onTap)
             value["series"] is JsonArray || value["error"] != null -> ChartView(parseChart(value))
             value["switch"] is JsonPrimitive -> ToggleTile(value, onTap)
             value["buttons"] is JsonArray -> Buttons(value, onTap)

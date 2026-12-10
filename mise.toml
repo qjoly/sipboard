@@ -17,5 +17,6 @@ adb shell am start -n dev.qjoly.sipboard/dev.qjoly.sipboard.MainActivity
 description = "Push demo sources and a demo page to the tablet through adb forward"
 run = """
 adb forward tcp:4124 tcp:4124
+adb reverse tcp:4125 tcp:4125
 node tools/demo.mjs http://127.0.0.1:4124
 """

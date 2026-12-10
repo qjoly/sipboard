@@ -48,7 +48,8 @@ data class HaToggle(val label: String, val entities: List<String>)
 
 /**
  * Entities shown: those carrying [label] in Home Assistant, plus [entities].
- * [weather] publishes a `weather` key; each [actions] group publishes its buttons under its own key.
+ * [weather] publishes a `weather` key; each [actions] group publishes its buttons under its own key,
+ * each [media] player (key → `media_player` entity) a player tile.
  */
 @Serializable
 data class HaConfig(
@@ -59,6 +60,7 @@ data class HaConfig(
     val weather: String? = null,
     val actions: Map<String, List<HaButton>> = emptyMap(),
     val toggles: Map<String, HaToggle> = emptyMap(),
+    val media: Map<String, String> = emptyMap(),
 )
 
 private const val TAG = "HomeAssistant"
@@ -174,6 +176,7 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
             listed + listOfNotNull(config.weather) +
                 config.actions.values.flatten().flatMap { targetEntities(it) } +
                 config.toggles.values.flatMap { it.entities } +
+                config.media.values +
                 listOfNotNull(PanelSettings.settings.value.screenOff?.entity)
             ).distinct()
         if (watched.isEmpty()) {
@@ -219,6 +222,45 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
         config.weather?.let { id -> entities[id]?.let { PanelState.setState(SOURCE_ID, "weather", weatherJson(it)) } }
         config.actions.forEach { (key, buttons) -> PanelState.setState(SOURCE_ID, key, buttonsJson(key, buttons)) }
         config.toggles.forEach { (key, toggle) -> PanelState.setState(SOURCE_ID, key, toggleJson(key, toggle)) }
+        config.media.forEach { (key, id) -> entities[id]?.let { PanelState.setState(SOURCE_ID, key, mediaJson(id, it)) } }
+    }
+
+    private fun mediaJson(id: String, e: Entity) = buildJsonObject {
+        val a = e.attributes
+        put("media", buildJsonObject {
+            put("label", name(id))
+            put("state", e.state)
+            a.str("media_title")?.let { put("title", it) }
+            (a.str("media_artist") ?: a.str("media_album_artist"))?.let { put("artist", it) }
+            a.str("media_album_name")?.let { put("album", it) }
+            (a.str("source") ?: a.str("app_name"))?.let { put("device", it) }
+            // Usually HA's own image proxy, given as a path.
+            a.str("entity_picture")?.let { put("art", if (it.startsWith("/")) config.url.trimEnd('/') + it else it) }
+            a["media_duration"]?.jsonPrimitive?.doubleOrNull?.let { put("duration", it) }
+            a["media_position"]?.jsonPrimitive?.doubleOrNull?.let { put("position", it) }
+            a.str("media_position_updated_at")
+                ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+                ?.let { put("positionAt", it) }
+        })
+        if (e.state == "unavailable") return@buildJsonObject
+        // MediaPlayerEntityFeature bits: PAUSE 1, PREVIOUS_TRACK 16, NEXT_TRACK 32, PLAY 16384.
+        val features = a["supported_features"]?.jsonPrimitive?.intOrNull ?: -1
+        put("controls", buildJsonArray {
+            listOf(
+                Triple("previous", "media_previous_track", 16),
+                Triple("playPause", "media_play_pause", 1 or 16384),
+                Triple("next", "media_next_track", 32),
+            ).filter { features and it.third != 0 }.forEach { (control, service, _) ->
+                add(buildJsonObject {
+                    put("id", control)
+                    put("tap", buildJsonObject {
+                        put("domain", "media_player")
+                        put("service", service)
+                        put("target", buildJsonObject { put("entity_id", id) })
+                    })
+                })
+            }
+        })
     }
 
     /** Tapping the group turns everything off when anything is on, and on otherwise. */

@@ -1,6 +1,11 @@
 // Fills a panel with demo sources and two demo pages, then puts it back as it was on Ctrl+C.
 // Usage: node tools/demo.mjs http://<tablet>:4124
+// Album covers are served on :4125 of this machine; `mise run demo` maps that port to the tablet.
+import { createServer } from 'node:http'
+import { crc32, deflateSync } from 'node:zlib'
+
 const base = (process.argv[2] ?? 'http://127.0.0.1:4124').replace(/\/$/, '')
+const artBase = process.env.DEMO_ART_BASE ?? 'http://127.0.0.1:4125'
 const MIN = 60_000
 
 const http = (method, path, body) =>
@@ -17,6 +22,7 @@ await http('PUT', '/v1/pages', [
     id: 'demo-today', title: 'Today', columns: 2, widgets: [
       { source: 'agents', key: 'sessions', title: 'Agents' },
       { source: 'home', key: 'weather', title: 'Weather' },
+      { source: 'home', key: 'music' },
       { source: 'home', key: 'living' },
     ],
   },
@@ -49,7 +55,6 @@ function socketSource(info, onAction = () => {}) {
 // ── Agents: sessions that move between working and waiting for you.
 const sessions = [
   { id: 'a1', title: 'Refactor the billing service', project: 'api', status: 'working', activity: 'Edit' },
-  { id: 'a2', title: 'Write the v2.3 release notes', project: 'docs', status: 'working', activity: 'Read' },
   { id: 'a3', title: 'Investigate the flaky e2e test', project: 'web', status: 'working', activity: 'Bash' },
   { id: 'a4', title: 'Upgrade Postgres to 18', project: 'infra', status: 'background', activity: null },
 ]
@@ -65,6 +70,7 @@ const lights = [
   { id: 'ceiling', label: 'Ceiling', on: false, level: 0 },
 ]
 const home = socketSource({ id: 'home', name: 'Home', kind: 'homeassistant' }, ({ key, item }) => {
+  if (key === 'music') return playerAction(item)
   if (key !== 'living') return
   if (item === 'living') {
     const on = !lights.some((l) => l.on)
@@ -83,6 +89,70 @@ const pushLights = () => {
     parts: lights.map((l) => ({ id: l.id, label: l.label, switch: l.on, state: l.on ? 'on' : 'off', tap: {} })),
   })
 }
+
+// ── Music: a fictional player whose controls work.
+const tracks = [
+  { title: 'Slow Pour', artist: 'Kettle Club', album: 'Morning Batch', duration: 214, colors: [[214, 120, 72], [58, 32, 60]] },
+  { title: 'Harbor Lights', artist: 'Low Tide Radio', album: 'Night Shift', duration: 252, colors: [[40, 90, 150], [14, 22, 48]] },
+  { title: 'Static Bloom', artist: 'Ada & the Valves', album: 'Warm Up', duration: 178, colors: [[120, 170, 90], [30, 54, 40]] },
+]
+const player = { i: 0, playing: true, position: 63, positionAt: Date.now() }
+const elapsed = () => player.position + (player.playing ? (Date.now() - player.positionAt) / 1000 : 0)
+const playerAction = (item) => {
+  const at = elapsed()
+  if (item === 'playPause') Object.assign(player, { playing: !player.playing, position: at })
+  else Object.assign(player, { i: (player.i + (item === 'next' ? 1 : tracks.length - 1)) % tracks.length, position: 0 })
+  player.positionAt = Date.now()
+  pushMusic()
+}
+const pushMusic = () => {
+  const { title, artist, album, duration } = tracks[player.i]
+  home.state('music', {
+    media: {
+      label: 'Office speaker', state: player.playing ? 'playing' : 'paused', title, artist, album,
+      art: `${artBase}/art/${player.i}.png`, duration, position: player.position, positionAt: player.positionAt,
+    },
+    controls: ['previous', 'playPause', 'next'].map((id) => ({ id, tap: {} })),
+  })
+}
+
+// A square cover: a diagonal gradient with a soft disc, as a PNG.
+function cover([a, b], size = 320) {
+  const row = size * 3 + 1
+  const raw = Buffer.alloc(row * size)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const t = (x + y) / (2 * size)
+      const d = Math.hypot(x - size * 0.62, y - size * 0.4) / size
+      const glow = Math.max(0, 1 - d / 0.22) ** 1.5 * 0.55
+      for (let c = 0; c < 3; c++) raw[y * row + 1 + x * 3 + c] = Math.min(255, a[c] * (1 - t) + b[c] * t + 255 * glow)
+    }
+  }
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length)
+    out.writeUInt32BE(data.length)
+    out.write(type, 4, 'latin1')
+    data.copy(out, 8)
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header[8] = 8 // bit depth
+  header[9] = 2 // RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+const covers = tracks.map((t) => cover(t.colors))
+const art = createServer((req, res) => {
+  const png = covers[Number(req.url.match(/^\/art\/(\d+)\.png$/)?.[1])]
+  if (!png) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': 'image/png' }).end(png)
+}).listen(Number(new URL(artBase).port || 80))
+
 const day = 24 * 60 * MIN
 const today = new Date().setHours(12, 0, 0, 0)
 home.state('weather', {
@@ -117,16 +187,18 @@ await post('alerts', {
 
 pushSessions()
 pushLights()
+pushMusic()
 
 // Something happens every few seconds.
 let tick = 0
 const timer = setInterval(async () => {
   tick++
-  const s = sessions[tick % 3]
+  const s = sessions[tick % 2]
   s.status = s.status === 'waiting' ? 'working' : 'waiting'
   s.activity = s.status === 'working' ? ['Edit', 'Bash', 'Grep'][tick % 3] : null
   pushSessions()
   phase += 2
+  if (elapsed() >= tracks[player.i].duration) playerAction('next')
   await pushCpu().catch(() => {})
 }, 4000)
 
@@ -135,6 +207,7 @@ process.on('SIGINT', async () => {
   clearInterval(timer)
   agents.close()
   home.close()
+  art.close()
   for (const id of ['infra', 'agents', 'home']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
