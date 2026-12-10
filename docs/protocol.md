@@ -49,8 +49,8 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | String | Text |
 | Any other object | Key/value table |
 
-A `status` of `working`, `up` or `ok` is green; `waiting`, `warning` or `pending` amber; `error`, `down` or
-`critical` red.
+A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` or `pending` amber; `error`,
+`down`, `failing` or `critical` red. In a narrow column the status moves under the title.
 
 ## Pages
 

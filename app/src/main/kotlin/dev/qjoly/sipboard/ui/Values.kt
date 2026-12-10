@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,21 +80,26 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
 private fun ItemList(items: List<JsonObject>, onTap: ((JsonObject) -> Unit)?) {
     // Items flagged as needing attention go first; the source's order is kept otherwise.
     val sorted = items.sortedByDescending { it.flag("needsYou", "alert", "highlight") }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        sorted.forEach { item -> ItemRow(item, onTap?.takeIf { item["tap"] != null }?.let { { it(item) } }) }
+    BoxWithConstraints {
+        // In a narrow column the status moves under the title, which keeps the full width.
+        val compact = maxWidth < 300.dp
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            sorted.forEach { item -> ItemRow(item, compact, onTap?.takeIf { item["tap"] != null }?.let { { it(item) } }) }
+        }
     }
 }
 
 @Composable
-private fun ItemRow(item: JsonObject, onTap: (() -> Unit)?) {
+private fun ItemRow(item: JsonObject, compact: Boolean, onTap: (() -> Unit)?) {
     val status = item.text("status", "state")
     val alert = item.flag("needsYou", "alert", "highlight")
-    val color = if (alert) Palette.warning else statusColor(status)
+    // A flagged row turns amber, unless its status already says it failed.
+    val color = statusColor(status).let { if (alert && it != Palette.danger) Palette.warning else it }
     Row(
         Modifier
             .fillMaxWidth()
             .background(Palette.chip, RoundedCornerShape(10.dp))
-            .border(1.dp, if (alert) Palette.warning else Color.Transparent, RoundedCornerShape(10.dp))
+            .border(1.dp, if (alert) color else Color.Transparent, RoundedCornerShape(10.dp))
             .then(if (onTap != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onTap) else Modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -107,13 +113,19 @@ private fun ItemRow(item: JsonObject, onTap: (() -> Unit)?) {
             )
             val sub = listOfNotNull(item.text("subtitle", "description", "project"), item.text("activity", "detail"))
                 .joinToString(" · ")
-            if (sub.isNotEmpty()) {
+            if (compact && status != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(sub, Modifier.weight(1f), color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.size(8.dp))
+                    StatusLabel(status, color)
+                }
+            } else if (sub.isNotEmpty()) {
                 Text(sub, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (status != null) {
+        if (!compact && status != null) {
             Spacer(Modifier.size(10.dp))
-            Text(status.replaceFirstChar { it.uppercase() }, color = color, style = MaterialTheme.typography.labelMedium)
+            StatusLabel(status, color)
         }
     }
 }
@@ -148,12 +160,17 @@ private fun KeyValues(obj: JsonObject) {
 }
 
 fun statusColor(status: String?): Color = when (status?.lowercase()) {
-    "ok", "success", "passed", "done", "working", "running", "online", "on", "up", "live" -> Palette.working
+    "ok", "success", "passed", "passing", "approved", "done", "working", "running", "online", "on", "up", "live" -> Palette.working
     "waiting", "warning", "pending", "attention", "queued", "firing" -> Palette.warning
-    "error", "failed", "failure", "danger", "down", "offline", "unavailable", "critical" -> Palette.danger
+    "error", "failed", "failure", "failing", "danger", "down", "offline", "unavailable", "critical" -> Palette.danger
     "background" -> Palette.background
     else -> Palette.idle
 }
 
 @Composable
 fun Dot(color: Color) = Box(Modifier.size(10.dp).background(color, CircleShape))
+
+@Composable
+private fun StatusLabel(status: String, color: Color) {
+    Text(status.replaceFirstChar { it.uppercase() }, color = color, style = MaterialTheme.typography.labelMedium)
+}

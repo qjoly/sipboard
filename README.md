@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, agents), a Home page (weather, a music player, a light switch) and an Infra page (live charts, alerts)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player), a Code page (agents, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
@@ -40,6 +40,8 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 - **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, media
   players (Spotify, Cast…) with play, pause, next and previous, and your calendars with a countdown to the
   next event.
+- **Pull requests and CI.** What waits for your review, your own PRs with their checks, and the default
+  branch of your repositories, from GitHub.
 - **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
 - **Alerts.** SigNoz alerts that are firing, by cluster and severity.
 - **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
@@ -50,8 +52,8 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 
 <table>
   <tr>
-    <td><img src="assets/today.png" alt="Today page: agenda and agents"></td>
-    <td><img src="assets/home.png" alt="Home page: weather, a music player and a light switch"></td>
+    <td><img src="assets/today.png" alt="Today page: agenda, weather, a light switch and a music player"></td>
+    <td><img src="assets/code.png" alt="Code page: agents, pull requests to review and CI"></td>
     <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert"></td>
   </tr>
 </table>
@@ -128,6 +130,7 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 | `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group, a player per `media` entry, events per `agenda` entry | Long-lived access token |
 | `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
 | `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
+| `github` | `reviews` (waiting for your review), `pulls` (yours, with CI), `ci` (default branch of `repos`, or your latest pushed) | Fine-grained token, read-only: contents, pull requests, commit statuses; it sees one owner's repositories |
 
 ```bash
 curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
@@ -141,6 +144,7 @@ curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
   "charts": [{"id": "cpu", "panel": "https://grafana.example.com/d/<uid>/<slug>?viewPanel=2", "range": "6h"}]
 }'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/signoz -d '{"url": "https://signoz.example.com", "token": "<api key>"}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/github -d '{"token": "<token>", "repos": ["you/api", "you/web"]}'
 ```
 
 ### hooked

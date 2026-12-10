@@ -19,16 +19,18 @@ const before = { pages: await http('GET', '/v1/pages'), settings: await http('GE
 
 await http('PUT', '/v1/pages', [
   {
-    id: 'demo-today', title: 'Today', columns: 2, widgets: [
+    id: 'demo-today', title: 'Today', columns: 3, widgets: [
       { source: 'home', key: 'agenda', title: 'Agenda' },
-      { source: 'agents', key: 'sessions', title: 'Agents' },
-    ],
-  },
-  {
-    id: 'demo-home', title: 'Home', columns: 2, widgets: [
       { source: 'home', key: 'weather', title: 'Weather' },
       { source: 'home', key: 'music' },
       { source: 'home', key: 'living' },
+    ],
+  },
+  {
+    id: 'demo-code', title: 'Code', columns: 2, widgets: [
+      { source: 'agents', key: 'sessions', title: 'Agents' },
+      { source: 'code', key: 'reviews', title: 'Pull requests' },
+      { source: 'code', key: 'ci', title: 'CI' },
     ],
   },
   {
@@ -206,6 +208,24 @@ await post('alerts', {
   ],
 })
 
+// ── Code: pull requests to review and CI on main, the way the github connector publishes them.
+const code = (key, value) => http('POST', `/v1/sources/code/state/${key}?name=GitHub&kind=github`, value)
+await code('reviews', {
+  value: 2, label: 'Waiting for your review', items: [
+    { id: 'web#412', title: 'Add dark mode to the settings page', subtitle: 'web #412 · maya', detail: '12 min ago', status: 'Passing' },
+    { id: 'api#127', title: 'Bump the Postgres driver to 42.8', subtitle: 'api #127 · renovate', detail: '3 h ago', status: 'Failing' },
+  ],
+})
+const repos = [
+  { title: 'web', subtitle: 'main · Fix the flaky e2e login test', detail: '5 min ago', status: 'Pending' },
+  { title: 'api', subtitle: 'main · Refactor the billing service', detail: '18 min ago', status: 'Passing' },
+  { title: 'docs', subtitle: 'main · Release notes for v2.3', detail: '2 h ago', status: 'Failing' },
+]
+const pushCi = () => {
+  return code('ci', { items: repos.map((r) => ({ id: r.title, ...r, ...(r.status === 'Failing' && { needsYou: true }) })) })
+}
+await pushCi()
+
 pushSessions()
 pushLights()
 pushMusic()
@@ -219,6 +239,9 @@ const timer = setInterval(async () => {
   s.activity = s.status === 'working' ? ['Edit', 'Bash', 'Grep'][tick % 3] : null
   pushSessions()
   phase += 2
+  // The web build finishes, then a new push starts it again.
+  repos[0].status = tick % 4 < 2 ? 'Pending' : 'Passing'
+  await pushCi().catch(() => {})
   if (elapsed() >= tracks[player.i].duration) playerAction('next')
   await pushCpu().catch(() => {})
 }, 4000)
@@ -229,7 +252,7 @@ process.on('SIGINT', async () => {
   agents.close()
   home.close()
   art.close()
-  for (const id of ['infra', 'agents', 'home']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
+  for (const id of ['infra', 'agents', 'home', 'code']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
   process.exit(0)
