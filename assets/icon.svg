@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Sipboard">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#33251F"/>
+      <stop offset="1" stop-color="#18110E"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .steam { fill: none; stroke: #E4CDB1; stroke-width: 4.5; stroke-linecap: round; opacity: .6; animation: rise 2.7s ease-in-out infinite; }
+    .s2 { animation-delay: .9s; } .s3 { animation-delay: 1.8s; }
+    @keyframes rise { 0% { opacity: 0; transform: translateY(6px); } 35% { opacity: .9; } 100% { opacity: 0; transform: translateY(-8px); } }
+    @media (prefers-reduced-motion: reduce) { .steam { animation: none; opacity: .8; } }
+  </style>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <path class="steam s1" d="M47 42c-5-5 5-9 0-15"/>
+  <path class="steam s2" d="M61 42c-5-5 5-9 0-15"/>
+  <path class="steam s3" d="M75 42c-5-5 5-9 0-15"/>
+  <rect x="22" y="99" width="80" height="7" rx="3.5" fill="#E4CDB1" opacity=".35"/>
+  <path d="M93 60h5a11 11 0 0 1 0 22h-5" fill="none" stroke="#F2F3EC" stroke-width="7"/>
+  <path d="M30 50h64v28a18 18 0 0 1-18 18H48a18 18 0 0 1-18-18z" fill="#F2F3EC"/>
+  <rect x="42" y="72" width="9" height="15" rx="3" fill="#00A888"/>
+  <rect x="57" y="60" width="9" height="27" rx="3" fill="#E76624"/>
+  <rect x="72" y="66" width="9" height="21" rx="3" fill="#338CED"/>
+</svg>

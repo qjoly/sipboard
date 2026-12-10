@@ -1,0 +1,154 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="Sipboard" width="420">
+  </picture>
+</p>
+
+<p align="center">
+  <b>A desk dashboard for an Android tablet: your agents, your home and your infra, live at a glance.</b>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
+  <img src="https://img.shields.io/badge/license-MIT-E4CDB1" alt="MIT license">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#connectors">Connectors</a> ·
+  <a href="docs/protocol.md">Protocol</a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agents, weather, a light switch) and an Infra page (live charts, alerts)" width="860">
+</p>
+
+Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
+with `curl`, a service over WebSocket, or the connectors built in for Home Assistant, Grafana and SigNoz.
+Values are drawn from the shape of their JSON, so a new source needs no change to the app.
+
+## Features
+
+- **Any source, no app change.** Push JSON over HTTP or WebSocket; a list, a stat, a chart, a switch or the
+  weather is recognised from its shape.
+- **Your coding agents.** [hooked](https://github.com/qjoly/hooked) pushes its sessions: what is working,
+  and what waits for you.
+- **Home Assistant.** Entities, weather with a 5-day forecast, and light groups switched with one tap.
+- **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
+- **Alerts.** SigNoz alerts that are firing, by cluster and severity.
+- **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
+  the rotation.
+- **Night mode.** Full brightness by day; the screen goes off at night while a Home Assistant light is off,
+  and comes back when you turn it on.
+- **No cloud, no account.** Everything stays on your network, and connector tokens stay on the tablet.
+
+<table>
+  <tr>
+    <td><img src="assets/today.png" alt="Today page: agents, weather and a light switch"></td>
+    <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert"></td>
+  </tr>
+</table>
+
+## Install
+
+There is no release yet: build it from source. You need the Android SDK, [mise](https://mise.jdx.dev) and a
+tablet with USB debugging on.
+
+1. Plug the tablet in and check that `adb devices` lists it.
+2. Build, install and open the app:
+
+   ```bash
+   mise run install
+   ```
+
+   The panel shows its address and waits for sources.
+3. Optional, for [night mode](#screen): let the app turn the screen off.
+
+   ```bash
+   adb shell dpm set-active-admin dev.qjoly.sipboard/dev.qjoly.sipboard.ScreenAdmin
+   ```
+
+> [!WARNING]
+> The panel has no authentication. Keep it on a network you trust (home LAN, NetBird, Tailscale).
+
+## Quick start
+
+Push a value from any machine on the network, with the tablet's address:
+
+```bash
+curl -d '{"value": 21.5, "unit": "°C", "label": "Office"}' http://192.0.2.10:4124/v1/sources/home/state/temperature
+```
+
+A page for the `home` source appears with the stat. To see everything Sipboard can draw, run the demo; <kbd>Ctrl</kbd>+<kbd>C</kbd>
+puts the panel back as it was:
+
+```bash
+mise run demo
+```
+
+### Pages
+
+A page places values from any source in a grid; `"span": "full"` takes a whole row. Pages come first,
+then one page per source (`"sourcePages": false` hides those).
+
+```bash
+curl -X PUT http://192.0.2.10:4124/v1/pages -d '[{"id": "today", "title": "Today", "columns": 2, "widgets": [
+  {"source": "hooked-laptop", "key": "sessions", "title": "Agents"},
+  {"source": "homeassistant", "key": "weather", "title": "Weather"},
+  {"source": "homeassistant", "key": "living"}
+]}]'
+```
+
+### Screen
+
+| Setting | Does |
+|---|---|
+| `rotate`, `rotateSeconds` | Turns the pages; also the **Auto** pill at the bottom right |
+| `brightness` | Held while the panel is shown, from `0` to `1`; `null` leaves it to the system |
+| `screenOff` | `{"entity", "from", "until", "idleSeconds"}`: screen off in that window while the entity is off |
+
+```bash
+curl -X PUT http://192.0.2.10:4124/v1/settings -d '{"screenOff": {"entity": "light.office", "from": "20:00", "until": "07:00"}}'
+```
+
+## Connectors
+
+The panel dials these itself. Each is set once with `PUT /v1/connectors/{name}`; the token is kept on the
+tablet and never sent back (`GET` returns the config without it, `PATCH` changes fields without resending it).
+
+| Connector | Publishes | Token |
+|---|---|---|
+| `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group | Long-lived access token |
+| `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
+| `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
+
+```bash
+curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
+  "url": "https://home.example.com", "token": "<token>", "weather": "weather.home",
+  "toggles": {"living": {"label": "Living room", "entities": ["light.kitchen", "light.office"]}}
+}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
+  "url": "https://grafana.example.com", "token": "<token>",
+  "charts": [{"id": "cpu", "panel": "https://grafana.example.com/d/<uid>/<slug>?viewPanel=2", "range": "6h"}]
+}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/signoz -d '{"url": "https://signoz.example.com", "token": "<api key>"}'
+```
+
+### hooked
+
+Turn on **Desk panel** in hooked's Settings → Extensions and enter the tablet's address: hooked dials the
+panel and pushes its sessions as `sessions`.
+
+## Write your own source
+
+A source is anything that sends JSON. HTTP for one-off values, WebSocket for live ones and for taps sent
+back. The shapes, messages and endpoints are in [docs/protocol.md](docs/protocol.md); building and testing
+on a tablet in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## License
+
+[MIT](LICENSE)

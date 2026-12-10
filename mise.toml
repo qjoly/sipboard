@@ -1,0 +1,21 @@
+[tools]
+java = "temurin-21"
+
+[env]
+ANDROID_HOME = "{{env.HOME}}/Library/Android/sdk"
+
+[tasks.install]
+description = "Build the debug APK, install it on the device adb sees and open it"
+run = """
+set -e
+./gradlew --quiet assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n dev.qjoly.sipboard/dev.qjoly.sipboard.MainActivity
+"""
+
+[tasks.demo]
+description = "Push demo sources and a demo page to the tablet through adb forward"
+run = """
+adb forward tcp:4124 tcp:4124
+node tools/demo.mjs http://127.0.0.1:4124
+"""
