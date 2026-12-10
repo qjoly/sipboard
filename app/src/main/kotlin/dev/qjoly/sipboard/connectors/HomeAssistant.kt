@@ -22,14 +22,21 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.IOException
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /** A button calling `service` (`light.turn_on`) on `target` (`{"entity_id": […]}` or `{"area_id": …}`). */
@@ -46,10 +53,19 @@ data class HaButton(
 @Serializable
 data class HaToggle(val label: String, val entities: List<String>)
 
+/** Events of [calendars] from today over [days] days, [max] listed; [names] overrides a calendar's name. */
+@Serializable
+data class HaAgenda(
+    val calendars: List<String>,
+    val days: Int = 7,
+    val max: Int? = null,
+    val names: Map<String, String> = emptyMap(),
+)
+
 /**
  * Entities shown: those carrying [label] in Home Assistant, plus [entities].
  * [weather] publishes a `weather` key; each [actions] group publishes its buttons under its own key,
- * each [media] player (key → `media_player` entity) a player tile.
+ * each [media] player (key → `media_player` entity) a player tile, each [agenda] its upcoming events.
  */
 @Serializable
 data class HaConfig(
@@ -61,6 +77,7 @@ data class HaConfig(
     val actions: Map<String, List<HaButton>> = emptyMap(),
     val toggles: Map<String, HaToggle> = emptyMap(),
     val media: Map<String, String> = emptyMap(),
+    val agenda: Map<String, HaAgenda> = emptyMap(),
 )
 
 private const val TAG = "HomeAssistant"
@@ -80,6 +97,10 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
     private var listed: List<String> = emptyList()
     private val entities = mutableMapOf<String, Entity>()
     private var forecast: JsonArray? = null
+    private val calendarEvents = mutableMapOf<String, List<JsonObject>>()
+    private var calendarTimer: ScheduledFuture<*>? = null
+    private val calendarIds = config.agenda.values.flatMap { it.calendars }.distinct()
+    private val rest by lazy { http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build() }
 
     private val handler = ActionHandler { _, item -> post { callService(item) } }
 
@@ -93,6 +114,7 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
     override fun stop() {
         post {
             stopped = true
+            calendarTimer?.cancel(false)
             _states.value = emptyMap()
             socket?.close(1000, null)
             socket = null
@@ -139,6 +161,11 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
                 PanelState.setState(SOURCE_ID, "status", null)
                 loadEntities()
                 config.weather?.let(::subscribeForecast)
+                // Catches edits to later events and the next day; a calendar's own state change refreshes sooner.
+                if (calendarIds.isNotEmpty()) {
+                    calendarTimer?.cancel(false)
+                    calendarTimer = exec.scheduleWithFixedDelay({ runCatching { refreshCalendars() } }, 0, 10, TimeUnit.MINUTES)
+                }
             }
             "auth_invalid" -> {
                 // Retrying would not help until the token changes.
@@ -177,6 +204,7 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
                 config.actions.values.flatten().flatMap { targetEntities(it) } +
                 config.toggles.values.flatMap { it.entities } +
                 config.media.values +
+                calendarIds +
                 listOfNotNull(PanelSettings.settings.value.screenOff?.entity)
             ).distinct()
         if (watched.isEmpty()) {
@@ -215,6 +243,42 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
         }
         event["r"]?.jsonArray?.forEach { entities.remove(it.jsonPrimitive.content) }
         _states.value = entities.mapValues { it.value.state }
+        // A calendar entity changes when its current or next event does.
+        val changed = event["c"]?.jsonObject?.keys.orEmpty()
+        if (changed.any { it in calendarIds }) refreshCalendars()
+    }
+
+    private fun refreshCalendars() {
+        val zone = ZoneId.systemDefault()
+        val start = LocalDate.now(zone).atStartOfDay(zone)
+        val end = start.plusDays(config.agenda.values.maxOf { it.days }.coerceIn(1, 31).toLong())
+        val base = config.url.trimEnd('/').toHttpUrlOrNull() ?: return
+        calendarIds.forEach { id ->
+            val url = base.newBuilder()
+                .addPathSegments("api/calendars").addPathSegment(id)
+                .addQueryParameter("start", start.toOffsetDateTime().toString())
+                .addQueryParameter("end", end.toOffsetDateTime().toString())
+                .build()
+            val call = rest.newCall(Request.Builder().url(url).header("Authorization", "Bearer ${config.token}").build())
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    Log.w(TAG, "Calendar $id: ${e.message}")
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val events = response.use { r -> if (r.isSuccessful) r.body.string() else null }
+                        ?.let { runCatching { PanelJson.parseToJsonElement(it).jsonArray.mapNotNull { e -> e as? JsonObject } }.getOrNull() }
+                    if (events == null) {
+                        Log.w(TAG, "Calendar $id: HTTP ${response.code}")
+                        return
+                    }
+                    post {
+                        calendarEvents[id] = events
+                        publish()
+                    }
+                }
+            })
+        }
     }
 
     private fun publish() {
@@ -223,6 +287,40 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
         config.actions.forEach { (key, buttons) -> PanelState.setState(SOURCE_ID, key, buttonsJson(key, buttons)) }
         config.toggles.forEach { (key, toggle) -> PanelState.setState(SOURCE_ID, key, toggleJson(key, toggle)) }
         config.media.forEach { (key, id) -> entities[id]?.let { PanelState.setState(SOURCE_ID, key, mediaJson(id, it)) } }
+        config.agenda.forEach { (key, agenda) ->
+            if (agenda.calendars.any { it in calendarEvents }) PanelState.setState(SOURCE_ID, key, agendaJson(agenda))
+        }
+    }
+
+    private fun agendaJson(agenda: HaAgenda) = buildJsonObject {
+        val zone = ZoneId.systemDefault()
+        val horizon = LocalDate.now(zone).plusDays(agenda.days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val names = agenda.calendars.map { agenda.names[it] ?: name(it) }
+        put("calendars", buildJsonArray { names.forEach { add(JsonPrimitive(it)) } })
+        agenda.max?.let { put("max", it) }
+        val events = agenda.calendars.flatMapIndexed { i, id ->
+            calendarEvents[id].orEmpty().mapNotNull { e ->
+                val (start, allDay) = eventTime(e["start"]) ?: return@mapNotNull null
+                if (start >= horizon) return@mapNotNull null
+                start to buildJsonObject {
+                    put("title", e.str("summary") ?: "(No title)")
+                    put("start", start)
+                    put("end", eventTime(e["end"])?.first ?: start)
+                    if (allDay) put("allDay", true)
+                    put("calendar", names[i])
+                    e.str("location")?.takeIf { it.isNotBlank() }?.let { put("location", it) }
+                }
+            }
+        }
+        put("agenda", JsonArray(events.sortedBy { it.first }.map { it.second }))
+    }
+
+    /** `{"dateTime": ISO}` for a timed event, `{"date": "2026-12-17"}` for a whole day. */
+    private fun eventTime(t: JsonElement?): Pair<Long, Boolean>? {
+        val o = t as? JsonObject ?: return null
+        o.str("dateTime")?.let { return runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() to false }.getOrNull() }
+        o.str("date")?.let { return runCatching { LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() to true }.getOrNull() }
+        return null
     }
 
     private fun mediaJson(id: String, e: Entity) = buildJsonObject {
@@ -425,6 +523,7 @@ class HomeAssistant(private val config: HaConfig, private val http: OkHttpClient
 
     private fun lost(reason: String) {
         socket = null
+        calendarTimer?.cancel(false)
         pending.clear()
         subscriptions.clear()
         PanelState.unlink(SOURCE_ID)

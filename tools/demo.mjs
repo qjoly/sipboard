@@ -20,7 +20,12 @@ const before = { pages: await http('GET', '/v1/pages'), settings: await http('GE
 await http('PUT', '/v1/pages', [
   {
     id: 'demo-today', title: 'Today', columns: 2, widgets: [
+      { source: 'home', key: 'agenda', title: 'Agenda' },
       { source: 'agents', key: 'sessions', title: 'Agents' },
+    ],
+  },
+  {
+    id: 'demo-home', title: 'Home', columns: 2, widgets: [
       { source: 'home', key: 'weather', title: 'Weather' },
       { source: 'home', key: 'music' },
       { source: 'home', key: 'living' },
@@ -34,7 +39,7 @@ await http('PUT', '/v1/pages', [
     ],
   },
 ])
-await http('PUT', '/v1/settings', { rotate: true, rotateSeconds: 8, sourcePages: false })
+await http('PUT', '/v1/settings', { rotate: true, rotateSeconds: 6, sourcePages: false })
 
 // A source that pushes over WebSocket and gets taps back.
 function socketSource(info, onAction = () => {}) {
@@ -155,6 +160,22 @@ const art = createServer((req, res) => {
 
 const day = 24 * 60 * MIN
 const today = new Date().setHours(12, 0, 0, 0)
+
+// ── Agenda: the next meeting in 25 minutes, then tomorrow (later days would show in the tablet's language).
+const midnight = new Date().setHours(0, 0, 0, 0)
+const soon = (minutes) => Math.ceil((Date.now() + minutes * MIN) / (5 * MIN)) * 5 * MIN
+const at = (days, h, m = 0) => midnight + days * day + (h * 60 + m) * MIN
+const event = (title, start, minutes, calendar, location) => ({ title, start, end: start + minutes * MIN, calendar, location })
+home.state('agenda', {
+  calendars: ['Work', 'Personal', 'Family'],
+  agenda: [
+    event('Standup', soon(25), 15, 'Work'),
+    event('Design review', soon(180), 60, 'Work', 'Room 2'),
+    { title: "Alex's birthday", start: at(1, 0), end: at(2, 0), allDay: true, calendar: 'Family' },
+    event('Dentist', at(1, 9, 30), 45, 'Personal', 'Main Street'),
+    event('Lunch with Sam', at(1, 12, 30), 60, 'Personal'),
+  ].sort((a, b) => a.start - b.start),
+})
 home.state('weather', {
   condition: 'partlycloudy', temperature: 18, unit: '°C', humidity: 62, wind: '14 km/h',
   forecast: [['partlycloudy', 19, 11], ['sunny', 22, 12], ['sunny', 23, 13], ['rainy', 17, 10], ['cloudy', 18, 9]]

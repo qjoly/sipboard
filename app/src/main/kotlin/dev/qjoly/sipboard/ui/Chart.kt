@@ -58,7 +58,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // Categorical slots, dark steps, in fixed order; validated against Palette.surface (dataviz validator).
-private val SERIES = listOf(
+internal val SERIES = listOf(
     Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFFD28E05),
     Color(0xFFE24D8B), Color(0xFF0AAC23), Color(0xFF9887EF), Color(0xFFEB6263),
 )

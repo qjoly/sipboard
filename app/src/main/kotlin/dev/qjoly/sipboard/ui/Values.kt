@@ -54,6 +54,7 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
         }
         is JsonObject -> when {
             value["media"] is JsonObject -> MediaTile(value, onTap)
+            value["agenda"] is JsonArray -> AgendaView(value)
             value["series"] is JsonArray || value["error"] != null -> ChartView(parseChart(value))
             value["switch"] is JsonPrimitive -> ToggleTile(value, onTap)
             value["buttons"] is JsonArray -> Buttons(value, onTap)
@@ -111,6 +112,7 @@ private fun ItemRow(item: JsonObject, onTap: (() -> Unit)?) {
             }
         }
         if (status != null) {
+            Spacer(Modifier.size(10.dp))
             Text(status.replaceFirstChar { it.uppercase() }, color = color, style = MaterialTheme.typography.labelMedium)
         }
     }

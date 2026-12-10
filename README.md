@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agents, weather, a music player, a light switch) and an Infra page (live charts, alerts)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, agents), a Home page (weather, a music player, a light switch) and an Infra page (live charts, alerts)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
@@ -33,12 +33,13 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 
 ## Features
 
-- **Any source, no app change.** Push JSON over HTTP or WebSocket; a list, a stat, a chart, a switch, a player
-  or the weather is recognised from its shape.
+- **Any source, no app change.** Push JSON over HTTP or WebSocket; a list, a stat, a chart, a switch, a player,
+  an agenda or the weather is recognised from its shape.
 - **Your coding agents.** [hooked](https://github.com/qjoly/hooked) pushes its sessions: what is working,
   and what waits for you.
-- **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, and media
-  players (Spotify, Cast…) with play, pause, next and previous.
+- **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, media
+  players (Spotify, Cast…) with play, pause, next and previous, and your calendars with a countdown to the
+  next event.
 - **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
 - **Alerts.** SigNoz alerts that are firing, by cluster and severity.
 - **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
@@ -49,7 +50,8 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 
 <table>
   <tr>
-    <td><img src="assets/today.png" alt="Today page: agents, weather, a music player and a light switch"></td>
+    <td><img src="assets/today.png" alt="Today page: agenda and agents"></td>
+    <td><img src="assets/home.png" alt="Home page: weather, a music player and a light switch"></td>
     <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert"></td>
   </tr>
 </table>
@@ -123,7 +125,7 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 
 | Connector | Publishes | Token |
 |---|---|---|
-| `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group, a player per `media` entry | Long-lived access token |
+| `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group, a player per `media` entry, events per `agenda` entry | Long-lived access token |
 | `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
 | `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
 
@@ -131,7 +133,8 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
   "url": "https://home.example.com", "token": "<token>", "weather": "weather.home",
   "toggles": {"living": {"label": "Living room", "entities": ["light.kitchen", "light.office"]}},
-  "media": {"music": "media_player.spotify"}
+  "media": {"music": "media_player.spotify"},
+  "agenda": {"agenda": {"calendars": ["calendar.work", "calendar.family"], "days": 7, "max": 5}}
 }'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
   "url": "https://grafana.example.com", "token": "<token>",
