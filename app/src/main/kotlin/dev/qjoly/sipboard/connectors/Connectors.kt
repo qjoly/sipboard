@@ -40,6 +40,7 @@ object Connectors {
         "grafana" to Kind(GrafanaConfig.serializer(), Grafana.SOURCE_ID, { it.url }, setOf("token")) { c, h -> Grafana(c, h) },
         "signoz" to Kind(SignozConfig.serializer(), Signoz.SOURCE_ID, { it.url }, setOf("token")) { c, h -> Signoz(c, h) },
         "github" to Kind(GithubConfig.serializer(), Github.SOURCE_ID, { it.url }, setOf("token")) { c, h -> Github(c, h) },
+        "moonraker" to Kind(MoonrakerConfig.serializer(), Moonraker.SOURCE_ID, { it.url }, setOf("apiKey")) { c, h -> Moonraker(c, h) },
     )
 
     private lateinit var prefs: SharedPreferences

@@ -24,17 +24,18 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player), a Code page (agents, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player, a 3D print), a Code page (agents, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
-with `curl`, a service over WebSocket, or the connectors built in for Home Assistant, Grafana and SigNoz.
+with `curl`, a service over WebSocket, or the connectors built in for Home Assistant, Grafana, SigNoz,
+GitHub and Klipper printers.
 Values are drawn from the shape of their JSON, so a new source needs no change to the app.
 
 ## Features
 
 - **Any source, no app change.** Push JSON over HTTP or WebSocket; a list, a stat, a chart, a switch, a player,
-  an agenda or the weather is recognised from its shape.
+  an agenda, a print or the weather is recognised from its shape.
 - **Your coding agents.** [hooked](https://github.com/qjoly/hooked) pushes its sessions: what is working,
   and what waits for you.
 - **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, media
@@ -42,6 +43,8 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
   next event.
 - **Pull requests and CI.** What waits for your review, your own PRs with their checks, and the default
   branch of your repositories, from GitHub.
+- **3D printing.** The print under way on a Klipper printer (Fluidd, Mainsail): its thumbnail, progress,
+  time left and temperatures.
 - **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
 - **Alerts.** SigNoz alerts that are firing, by cluster and severity.
 - **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
@@ -52,7 +55,7 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 
 <table>
   <tr>
-    <td><img src="assets/today.png" alt="Today page: agenda, weather, a light switch and a music player"></td>
+    <td><img src="assets/today.png" alt="Today page: agenda, weather, a light switch, a music player and a 3D print"></td>
     <td><img src="assets/code.png" alt="Code page: agents, pull requests to review and CI"></td>
     <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert"></td>
   </tr>
@@ -131,6 +134,7 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 | `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
 | `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
 | `github` | `reviews` (waiting for your review), `pulls` (yours, with CI), `ci` (default branch of `repos`, or your latest pushed) | Fine-grained token, read-only: contents, pull requests, commit statuses; it sees one owner's repositories |
+| `moonraker` | `print`: state, file, thumbnail, progress, time left, temperatures. `url` is Moonraker's, or Fluidd's / Mainsail's | `apiKey` only if Moonraker asks for one |
 
 ```bash
 curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
@@ -145,6 +149,7 @@ curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
 }'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/signoz -d '{"url": "https://signoz.example.com", "token": "<api key>"}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/github -d '{"token": "<token>", "repos": ["you/api", "you/web"]}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/moonraker -d '{"url": "http://fluidd.local"}'
 ```
 
 ### hooked

@@ -1,6 +1,6 @@
 // Fills a panel with demo sources and two demo pages, then puts it back as it was on Ctrl+C.
 // Usage: node tools/demo.mjs http://<tablet>:4124
-// Album covers are served on :4125 of this machine; `mise run demo` maps that port to the tablet.
+// Album covers and the print thumbnail are served on :4125 of this machine; `mise run demo` maps that port to the tablet.
 import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 
@@ -24,6 +24,7 @@ await http('PUT', '/v1/pages', [
       { source: 'home', key: 'weather', title: 'Weather' },
       { source: 'home', key: 'music' },
       { source: 'home', key: 'living' },
+      { source: 'workshop', key: 'print', title: 'Printer' },
     ],
   },
   {
@@ -123,17 +124,12 @@ const pushMusic = () => {
   })
 }
 
-// A square cover: a diagonal gradient with a soft disc, as a PNG.
-function cover([a, b], size = 320) {
-  const row = size * 3 + 1
+// A square PNG; `pixel` returns RGBA.
+function png(size, pixel) {
+  const row = size * 4 + 1
   const raw = Buffer.alloc(row * size)
   for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const t = (x + y) / (2 * size)
-      const d = Math.hypot(x - size * 0.62, y - size * 0.4) / size
-      const glow = Math.max(0, 1 - d / 0.22) ** 1.5 * 0.55
-      for (let c = 0; c < 3; c++) raw[y * row + 1 + x * 3 + c] = Math.min(255, a[c] * (1 - t) + b[c] * t + 255 * glow)
-    }
+    for (let x = 0; x < size; x++) pixel(x, y).forEach((v, c) => (raw[y * row + 1 + x * 4 + c] = Math.min(255, v)))
   }
   const chunk = (type, data) => {
     const out = Buffer.alloc(12 + data.length)
@@ -147,17 +143,32 @@ function cover([a, b], size = 320) {
   header.writeUInt32BE(size, 0)
   header.writeUInt32BE(size, 4)
   header[8] = 8 // bit depth
-  header[9] = 2 // RGB
+  header[9] = 6 // RGBA
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
   ])
 }
+// A cover: a diagonal gradient with a soft disc.
+const cover = ([a, b], size = 320) => png(size, (x, y) => {
+  const t = (x + y) / (2 * size)
+  const glow = Math.max(0, 1 - Math.hypot(x - size * 0.62, y - size * 0.4) / size / 0.22) ** 1.5 * 0.55
+  return [0, 1, 2].map((c) => a[c] * (1 - t) + b[c] * t + 255 * glow).concat(255)
+})
+// A slicer-style thumbnail: an orange vase with visible layers on a transparent background.
+const vase = png(300, (x, y) => {
+  const t = (y - 30) / 240
+  const w = 55 + 35 * Math.sin(t * Math.PI * 1.2 + 0.3)
+  const dx = x - 150
+  if (t < 0 || t > 1 || Math.abs(dx) > w) return [0, 0, 0, 0]
+  const shade = 0.65 + 0.35 * Math.cos((dx / w) * 1.2) - (y % 6 < 1 ? 0.12 : 0)
+  return [230 * shade, 120 * shade, 60 * shade, 255]
+})
 const covers = tracks.map((t) => cover(t.colors))
 const art = createServer((req, res) => {
-  const png = covers[Number(req.url.match(/^\/art\/(\d+)\.png$/)?.[1])]
-  if (!png) return res.writeHead(404).end()
-  res.writeHead(200, { 'content-type': 'image/png' }).end(png)
+  const image = req.url === '/art/print.png' ? vase : covers[Number(req.url.match(/^\/art\/(\d+)\.png$/)?.[1])]
+  if (!image) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': 'image/png' }).end(image)
 }).listen(Number(new URL(artBase).port || 80))
 
 const day = 24 * 60 * MIN
@@ -226,6 +237,18 @@ const pushCi = () => {
 }
 await pushCi()
 
+// ── Printer: a print under way, the way the moonraker connector publishes it.
+const print = { progress: 0.62, elapsed: 4460, estimate: 7300 }
+const pushPrint = () => http('POST', '/v1/sources/workshop/state/print?name=Printer&kind=moonraker', {
+  print: {
+    state: 'printing', label: 'Printing', file: 'twisted-vase', thumbnail: `${artBase}/art/print.png`,
+    progress: print.progress, elapsed: print.elapsed, left: print.estimate - print.elapsed,
+    layer: Math.round(print.progress * 180), layers: 180,
+    temps: [{ name: 'Nozzle', value: 214.6, target: 215 }, { name: 'Bed', value: 59.8, target: 60 }],
+  },
+})
+await pushPrint()
+
 pushSessions()
 pushLights()
 pushMusic()
@@ -244,6 +267,8 @@ const timer = setInterval(async () => {
   await pushCi().catch(() => {})
   if (elapsed() >= tracks[player.i].duration) playerAction('next')
   await pushCpu().catch(() => {})
+  Object.assign(print, { progress: Math.min(0.99, print.progress + 0.004), elapsed: print.elapsed + 30 })
+  await pushPrint().catch(() => {})
 }, 4000)
 
 console.log('Demo running on', base, '- Ctrl+C restores the panel')
@@ -252,7 +277,7 @@ process.on('SIGINT', async () => {
   agents.close()
   home.close()
   art.close()
-  for (const id of ['infra', 'agents', 'home', 'code']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
+  for (const id of ['infra', 'agents', 'home', 'code', 'workshop']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
   process.exit(0)

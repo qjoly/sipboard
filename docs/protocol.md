@@ -45,6 +45,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | `{"buttons": [{"label", "style", "tap"}], "detail"}` | Big buttons; `style: "primary"` stands out |
 | `{"media": {"label", "state", "title", "artist", "album", "device", "art", "duration", "position", "positionAt"}, "controls": [{"id", "tap"}]}` | Player with cover, progress and controls. `state: "playing"` moves the progress from `position` (s) read at `positionAt` (epoch ms); control ids are `previous`, `playPause`, `next` |
 | `{"agenda": [{"title", "start", "end", "allDay", "calendar", "location"}], "calendars": [...], "max"}` | Agenda by day; the event under way or starting within 4 hours is called out with a countdown. Times are epoch ms; each calendar takes a colour in the order of `calendars`; `max` rows (default 5) |
+| `{"print": {"state", "label", "file", "thumbnail", "progress", "elapsed", "left", "layer", "layers", "message", "temps": [{"name", "value", "target"}]}}` | 3D print: thumbnail, progress (0 to 1), time left and when it ends, temperatures. `state` is Klipper's (`printing`, `paused`, `complete`, `error`…); times in seconds |
 | `{"condition", "temperature", "unit", "humidity", "wind", "forecast": [{"t", "day", "condition", "high", "low"}]}` | Weather; `day` overrides the day name |
 | String | Text |
 | Any other object | Key/value table |

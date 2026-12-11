@@ -169,7 +169,7 @@ private fun EventRow(e: Event, color: Color, time: DateTimeFormatter, calendar: 
 }
 
 @Composable
-private fun timeFormatter(): DateTimeFormatter {
+internal fun timeFormatter(): DateTimeFormatter {
     val is24 = DateFormat.is24HourFormat(LocalContext.current)
     return remember(is24) { DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a").withZone(ZoneId.systemDefault()) }
 }
@@ -183,7 +183,7 @@ private fun dayLabel(day: LocalDate, today: LocalDate) = when (day) {
 }
 
 /** "25 min", "2 h 10", "11 h". */
-private fun span(ms: Long): String {
+internal fun span(ms: Long): String {
     val minutes = ((ms + 59_999) / 60_000).coerceAtLeast(1)
     return when {
         minutes < 60 -> "$minutes min"
