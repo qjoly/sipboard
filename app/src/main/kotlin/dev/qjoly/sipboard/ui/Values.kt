@@ -22,8 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonArray
@@ -82,11 +85,35 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
 internal fun ItemList(items: List<JsonObject>, onTap: ((JsonObject) -> Unit)?) {
     // Items flagged as needing attention go first; the source's order is kept otherwise.
     val sorted = items.sortedByDescending { it.flag("needsYou", "alert", "highlight") }
+    val fit = LocalFit.current?.also { it.list = true }
     BoxWithConstraints {
         // In a narrow column the status moves under the title, which keeps the full width.
         val compact = maxWidth < 300.dp
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FitColumn(6.dp, fit?.onHidden) {
             sorted.forEach { item -> ItemRow(item, compact, rowAction(item, onTap)) }
+        }
+    }
+}
+
+/** Rows top to bottom, as many as fit in the height given; reports the height of those left out. */
+@Composable
+private fun FitColumn(spacing: Dp, onHidden: ((Int) -> Unit)?, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val rows = measurables.map { it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)) }
+        var height = 0
+        var shown = 0
+        for (row in rows) {
+            val next = if (shown == 0) row.height else height + gap + row.height
+            if (next > constraints.maxHeight) break
+            height = next
+            shown++
+        }
+        onHidden?.invoke(rows.sumOf { it.height } + gap * (rows.size - 1).coerceAtLeast(0) - height)
+        val width = (rows.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+        layout(width, height.coerceAtLeast(constraints.minHeight)) {
+            var y = 0
+            rows.take(shown).forEach { it.place(0, y); y += it.height + gap }
         }
     }
 }

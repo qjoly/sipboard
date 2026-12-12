@@ -37,7 +37,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 
 | Shape | Drawn as |
 |---|---|
-| Array of objects, or `{"items": [...]}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it. A row with `more` opens a sheet when tapped (below) |
+| Array of objects, or `{"items": [...]}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it. A row with `more` opens a sheet when tapped (below). At the bottom of a page column, the rows that do not fit are left out, so a source can send more than a card holds |
 | Number, or `{"value", "unit", "label"}` | Big stat |
 | `{"value", "label", "items": [...]}` | Stat above a list |
 | `{"series": [{"name", "points": [[epochMs, value], ...]}], "unit", "label"}` | Line chart; `unit` is `%`, `bytes` or any text |

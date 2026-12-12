@@ -101,7 +101,7 @@ mise run demo
 ### Pages
 
 A page places values from any source in columns that reach the bottom of the screen: a chart grows,
-or else the last card stretches. `"span": "full"` takes a whole row and keeps cards at their own height.
+a list shows as many rows as fit, or else the last card stretches. `"span": "full"` takes a whole row and keeps cards at their own height.
 Pages come first, then one page per source (`"sourcePages": false` hides those).
 
 ```bash

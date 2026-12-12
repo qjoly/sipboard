@@ -86,6 +86,18 @@ const sessions = [
     asked: 'Upgrade the staging cluster to Postgres 18, replica first.',
     reply: 'The replica is upgrading. I will check replication lag once it is back, before touching the primary.',
   },
+  {
+    id: 'a5', title: 'Translate the onboarding emails', project: 'web', status: 'working', activity: 'Read',
+    branch: 'feat/onboarding-i18n', model: 'Sonnet 5 · low', cost: '$0.31', context: '18k tokens', started: '12 min ago', prompts: 1,
+    asked: 'Translate the three onboarding emails into German and Spanish, keeping the placeholders.',
+    reply: 'German is done. Spanish next; two placeholders were inside links, I kept them as they were.',
+  },
+  {
+    id: 'a6', title: 'Write the v2.3 release notes', project: 'docs', status: 'idle', activity: null,
+    branch: 'docs/v2.3', model: 'Haiku 5', cost: '$0.08', context: '9k tokens', started: '3 h ago', prompts: 3,
+    asked: 'Draft the release notes for v2.3 from the merged pull requests.',
+    reply: 'The draft is in docs/releases/v2.3.md, grouped by area. Tell me if the breaking changes need a migration note.',
+  },
 ]
 const moreOf = (s) => ({
   subtitle: `${s.project} · ${s.branch}`,
@@ -269,6 +281,9 @@ const repos = [
   { title: 'web', subtitle: 'main · Fix the flaky e2e login test', detail: '5 min ago', status: 'Pending' },
   { title: 'api', subtitle: 'main · Refactor the billing service', detail: '18 min ago', status: 'Passing' },
   { title: 'docs', subtitle: 'main · Release notes for v2.3', detail: '2 h ago', status: 'Failing' },
+  { title: 'mobile', subtitle: 'main · Cache the settings screen', detail: '4 h ago', status: 'Passing' },
+  { title: 'infra', subtitle: 'main · Postgres 18 on staging', detail: '6 h ago', status: 'Passing' },
+  { title: 'design', subtitle: 'main · New button sizes', detail: 'yesterday', status: 'Passing' },
 ]
 const pushCi = () => {
   return code('ci', { items: repos.map((r) => ({ id: r.title, ...r, ...(r.status === 'Failing' && { needsYou: true }) })) })

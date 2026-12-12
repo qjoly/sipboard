@@ -39,15 +39,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.abs
 
-/** Height a chart adds to its plot (or takes from it when the column overflows); `used` tells the card it did. */
-class Grow(val extra: Dp) {
-    var used = false
+/** How a card meets the bottom of its column: a chart's plot changes by [plotExtra], a list reports the rows it left out. */
+class Fit(val plotExtra: Dp, val onHidden: (Int) -> Unit) {
+    var chart = false
+    var list = false
 }
 
-val LocalGrow = staticCompositionLocalOf<Grow?> { null }
+val LocalFit = staticCompositionLocalOf<Fit?> { null }
 
 private val GAP = 16.dp
 private val CHART_SHRINK = 60.dp
+private val MIN_LIST_CARD = 120.dp
 
 // Natural card heights per page, kept while the page is off screen so it comes back laid out.
 private val heightsByPage = mutableMapOf<String, SnapshotStateMap<Int, Int>>()
@@ -60,9 +62,15 @@ private val heightsByPage = mutableMapOf<String, SnapshotStateMap<Int, Int>>()
 fun FilledPage(page: Page, sources: Map<String, Source>) {
     val columns = page.columns.coerceIn(1, 4)
     val natural = remember(page) { heightsByPage.getOrPut("${page.id}:${page.widgets.hashCode()}") { mutableStateMapOf() } }
-    val density = LocalDensity.current
-    val gap = with(density) { GAP.roundToPx() }
-    val shrink = with(density) { CHART_SHRINK.roundToPx() }
+    // A card's natural height is what it draws plus the list rows it left out.
+    val drawn = remember(natural) { HashMap<Int, Int>() }
+    val hidden = remember(natural) { HashMap<Int, Int>() }
+    fun report(i: Int) {
+        val h = (drawn[i] ?: return) + (hidden[i] ?: 0)
+        // Ignores one-pixel rounding, which would otherwise feed back into the layout.
+        if (abs((natural[i] ?: -10) - h) > 2) natural[i] = h
+    }
+    val gap = with(LocalDensity.current) { GAP.roundToPx() }
     val values = page.widgets.map { sources[it.source]?.state?.get(it.key) }
     // No bottom padding: the bottom bar has its own.
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
@@ -75,21 +83,19 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
             repeat(columns) { c ->
                 val mine = page.widgets.indices.filter { columnOf[it] == c }
-                val leftover = available - totals[c] + gap
-                val chart = mine.firstOrNull { isChart(values[it]) }
-                val stretched = chart ?: mine.lastOrNull { values[it] != null && !isBare(values[it]) }
-                val extra = if (chart != null) leftover.coerceAtLeast(-shrink) else leftover.coerceAtLeast(0)
+                val stretched = mine.firstOrNull { isChart(values[it]) } ?: mine.lastOrNull { values[it] != null && !isBare(values[it]) }
                 Column(
                     Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(GAP),
                 ) {
                     mine.forEach { i ->
                         key(i) {
-                            val grow = if (measured && i == stretched) extra else 0
-                            PageWidget(page.widgets[i], sources, values[i], natural[i] ?: 0, grow) { h ->
-                                // Ignores one-pixel rounding, which would otherwise feed back into the layout.
-                                if (abs((natural[i] ?: -10) - h) > 2) natural[i] = h
-                            }
+                            val extra = if (measured && i == stretched) available - totals[c] + gap else 0
+                            PageWidget(
+                                page.widgets[i], sources, values[i], natural[i] ?: 0, extra,
+                                onDrawn = { drawn[i] = it; report(i) },
+                                onHidden = { if (hidden[i] != it) { hidden[i] = it; report(i) } },
+                            )
                         }
                     }
                 }
@@ -100,24 +106,36 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
 
 private fun isChart(value: JsonElement?) = (value as? JsonObject)?.get("series") is JsonArray
 
+/** [extra] is the height the column has left for this card, negative when it overflows. */
 @Composable
-private fun PageWidget(widget: Widget, sources: Map<String, Source>, value: JsonElement?, natural: Int, grow: Int, onNatural: (Int) -> Unit) {
+private fun PageWidget(
+    widget: Widget, sources: Map<String, Source>, value: JsonElement?, natural: Int, extra: Int,
+    onDrawn: (Int) -> Unit, onHidden: (Int) -> Unit,
+) {
     val source = sources[widget.source]
     val onTap: ((JsonObject) -> Unit)? = if (source?.actionable == true) { item -> PanelState.tap(source.id, widget.key, item) } else null
-    val g = Grow(with(LocalDensity.current) { grow.toDp() })
-    CompositionLocalProvider(LocalValueRef provides ValueRef(widget.source, widget.key), LocalGrow provides g) {
+    val density = LocalDensity.current
+    val plot = if (extra == 0) 0 else maxOf(extra, -with(density) { CHART_SHRINK.roundToPx() })
+    val minList = with(density) { MIN_LIST_CARD.roundToPx() }
+    val fit = Fit(with(density) { plot.toDp() }, onHidden)
+    CompositionLocalProvider(LocalValueRef provides ValueRef(widget.source, widget.key), LocalFit provides fit) {
         if (value != null && isBare(value)) {
-            Box(Modifier.onSizeChanged { onNatural(it.height) }) { ValueView(value, onTap) }
+            Box(Modifier.onSizeChanged { onDrawn(it.height) }) { ValueView(value, onTap) }
             return@CompositionLocalProvider
         }
         val title = widget.title ?: widget.key.takeIf { (value as? JsonObject)?.get("label") == null }
         Box(
             Modifier
                 .fillMaxWidth()
-                // A card whose content did not take the extra height stretches to the bottom instead.
+                // A chart took the extra height in its plot. A list card takes the height left and drops
+                // the rows that do not fit; any other card only stretches.
                 .layout { m, c ->
-                    val target = if (g.used || grow <= 0) 0 else natural + grow
-                    val p = m.measure(c.copy(minHeight = maxOf(c.minHeight, minOf(target, c.maxHeight))))
+                    val p = when {
+                        extra == 0 || fit.chart -> m.measure(c)
+                        fit.list -> (natural + maxOf(extra, minOf(0, minList - natural))).coerceAtLeast(0)
+                            .let { m.measure(c.copy(minHeight = it, maxHeight = it)) }
+                        else -> m.measure(c.copy(minHeight = natural + maxOf(extra, 0)))
+                    }
                     layout(p.width, p.height) { p.place(0, 0) }
                 }
                 .background(Palette.surface, RoundedCornerShape(16.dp))
@@ -126,7 +144,7 @@ private fun PageWidget(widget: Widget, sources: Map<String, Source>, value: Json
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { onNatural(it.height - if (g.used) grow else 0) }
+                    .onSizeChanged { onDrawn(it.height - if (fit.chart) plot else 0) }
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

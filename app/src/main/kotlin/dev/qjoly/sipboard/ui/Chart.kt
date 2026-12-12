@@ -152,12 +152,12 @@ private fun Plot(data: ChartData) {
     val gutter = labels.maxOf { it.size.width } + with(density) { 10.dp.toPx() }
     val gutterDp = with(density) { gutter.toDp() }
 
-    val grow = LocalGrow.current?.also { it.used = true }
+    val fit = LocalFit.current?.also { it.chart = true }
     Column {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(170.dp + (grow?.extra ?: 0.dp))
+                .height(170.dp + (fit?.plotExtra ?: 0.dp))
                 .onSizeChanged { width = it.width }
                 // Long press, then drag: a plain horizontal drag belongs to the page swipe.
                 .pointerInput(data) {
