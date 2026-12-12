@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player, a 3D print), a Code page (agents, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player, a 3D print), a Code page (agents, one opened to its detail sheet, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
@@ -35,9 +35,9 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 ## Features
 
 - **Any source, no app change.** Push JSON over HTTP or WebSocket; a list, a stat, a chart, a switch, a player,
-  an agenda, a print or the weather is recognised from its shape.
+  an agenda, a print or the weather is recognised from its shape. A list row can open a sheet of details.
 - **Your coding agents.** [hooked](https://github.com/qjoly/hooked) pushes its sessions: what is working,
-  and what waits for you.
+  and what waits for you. Tap one for its question, todo progress, last reply, model and cost.
 - **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, media
   players (Spotify, Cast…) with play, pause, next and previous, and your calendars with a countdown to the
   next event.

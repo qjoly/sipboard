@@ -37,7 +37,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 
 | Shape | Drawn as |
 |---|---|
-| Array of objects, or `{"items": [...]}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it |
+| Array of objects, or `{"items": [...]}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it. A row with `more` opens a sheet when tapped (below) |
 | Number, or `{"value", "unit", "label"}` | Big stat |
 | `{"value", "label", "items": [...]}` | Stat above a list |
 | `{"series": [{"name", "points": [[epochMs, value], ...]}], "unit", "label"}` | Line chart; `unit` is `%`, `bytes` or any text |
@@ -49,6 +49,22 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | `{"condition", "temperature", "unit", "humidity", "wind", "forecast": [{"t", "day", "condition", "high", "low"}]}` | Weather; `day` overrides the day name |
 | String | Text |
 | Any other object | Key/value table |
+
+### Item sheets
+
+An item with `more` shows a chevron; a tap opens a sheet over the page, which follows the source's
+updates and closes when the item goes away or after a minute untouched. Rotation waits meanwhile.
+
+```json
+{"id": "a1", "title": "Refactor billing", "status": "working", "more": {
+  "subtitle": "api · refactor/billing",
+  "progress": {"done": 3, "total": 5, "label": "Moving invoice totals"},
+  "blocks": [{"label": "Last reply", "text": "..."}, {"label": "Background", "items": [{"title": "pg_upgrade", "status": "running"}]}],
+  "facts": [{"label": "Model", "value": "Opus 5.5"}, {"label": "Cost", "value": "$4.12"}]
+}}
+```
+
+A block holds `text` or `items` (drawn as a list). Every field is optional.
 
 A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` or `pending` amber; `error`,
 `down`, `failing` or `critical` red. In a narrow column the status moves under the title.

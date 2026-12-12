@@ -61,14 +61,52 @@ function socketSource(info, onAction = () => {}) {
 }
 
 // ── Agents: sessions that move between working and waiting for you.
+// `more` is what a tap on a session shows, as hooked's desk-panel extension sends it.
 const sessions = [
-  { id: 'a1', title: 'Refactor the billing service', project: 'api', status: 'working', activity: 'Edit' },
-  { id: 'a3', title: 'Investigate the flaky e2e test', project: 'web', status: 'working', activity: 'Bash' },
-  { id: 'a4', title: 'Upgrade Postgres to 18', project: 'infra', status: 'background', activity: null },
+  {
+    id: 'a1', title: 'Refactor the billing service', project: 'api', status: 'working', activity: 'Edit',
+    branch: 'refactor/billing', model: 'Opus 5.5 · high', cost: '$4.12', context: '86k tokens', started: '1 h 20 ago', prompts: 6,
+    todo: { done: 3, total: 5, label: 'Moving invoice totals to the money type' },
+    asked: 'Split the billing service so that invoices and payments live in their own modules.',
+    reply: 'Invoices have their own module now. Next I move the payment retries, then run the whole test suite.',
+    question: 'The old invoice endpoint has no caller left. Remove it, or keep it for one more release?',
+  },
+  {
+    id: 'a3', title: 'Investigate the flaky e2e test', project: 'web', status: 'working', activity: 'Bash',
+    branch: 'fix/e2e-login', model: 'Sonnet 5 · medium', cost: '$0.86', context: '41k tokens', started: '25 min ago', prompts: 2,
+    todo: { done: 1, total: 3, label: 'Reproducing the failure locally' },
+    asked: 'The login e2e test fails one run in five on CI. Find out why.',
+    reply: 'It only fails when it runs after the signup test: both use the same seeded user.',
+    question: 'Should each test get its own database, or should I reset it between files?',
+  },
+  {
+    id: 'a4', title: 'Upgrade Postgres to 18', project: 'infra', status: 'background', activity: null,
+    branch: 'main', model: 'Opus 5.5 · xhigh', cost: '$2.40', context: '64k tokens', started: '2 h ago', prompts: 4,
+    jobs: [{ title: 'pg_upgrade on the staging replica', subtitle: 'bash · started 12 min ago', status: 'running' }],
+    asked: 'Upgrade the staging cluster to Postgres 18, replica first.',
+    reply: 'The replica is upgrading. I will check replication lag once it is back, before touching the primary.',
+  },
 ]
+const moreOf = (s) => ({
+  subtitle: `${s.project} · ${s.branch}`,
+  ...(s.todo && { progress: s.todo }),
+  blocks: [
+    ...(s.status === 'waiting' ? [{ label: 'Question', text: s.question }] : []),
+    ...(s.jobs ? [{ label: 'Background', items: s.jobs }] : []),
+    { label: 'You asked', text: s.asked },
+    ...(s.status === 'waiting' ? [] : [{ label: 'Last reply', text: s.reply }]),
+  ],
+  facts: [
+    { label: 'Model', value: s.model }, { label: 'Cost', value: s.cost }, { label: 'Context', value: s.context },
+    { label: 'Started', value: s.started }, { label: 'Prompts', value: String(s.prompts) },
+  ],
+})
 const agents = socketSource({ id: 'agents', name: 'Agents', kind: 'hooked' })
 const pushSessions = () => {
-  const items = sessions.map((s) => ({ ...s, needsYou: s.status === 'waiting' || s.status === 'attention' }))
+  const items = sessions.map(({ id, title, project, status, activity, ...s }) => ({
+    id, title, project, status, activity, needsYou: status === 'waiting' || status === 'attention',
+    more: moreOf({ project, status, ...s }),
+  }))
   agents.state('sessions', { value: items.filter((i) => i.needsYou).length, label: 'Waiting for you', items })
 }
 

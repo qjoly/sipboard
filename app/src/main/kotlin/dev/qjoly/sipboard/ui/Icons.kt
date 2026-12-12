@@ -45,6 +45,8 @@ object Icons {
     }
     val SkipBack by lazy { lucide("skip-back", "M19 20 9 12 19 4z", "M5 19V5", filled = true) }
     val SkipForward by lazy { lucide("skip-forward", "M5 4 15 12 5 20z", "M19 5v14", filled = true) }
+    val Close by lazy { lucide("x", "M18 6 6 18", "M6 6l12 12") }
+    val ChevronRight by lazy { lucide("chevron-right", "M9 18l6-6-6-6") }
     val Music by lazy {
         lucide("music", "M9 18V5l12-2v13", "M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0")
     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,20 +79,34 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
 }
 
 @Composable
-private fun ItemList(items: List<JsonObject>, onTap: ((JsonObject) -> Unit)?) {
+internal fun ItemList(items: List<JsonObject>, onTap: ((JsonObject) -> Unit)?) {
     // Items flagged as needing attention go first; the source's order is kept otherwise.
     val sorted = items.sortedByDescending { it.flag("needsYou", "alert", "highlight") }
     BoxWithConstraints {
         // In a narrow column the status moves under the title, which keeps the full width.
         val compact = maxWidth < 300.dp
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            sorted.forEach { item -> ItemRow(item, compact, onTap?.takeIf { item["tap"] != null }?.let { { it(item) } }) }
+            sorted.forEach { item -> ItemRow(item, compact, rowAction(item, onTap)) }
         }
     }
 }
 
+/** A row with `more` opens its sheet; one with `tap` is sent to its source. */
 @Composable
-private fun ItemRow(item: JsonObject, compact: Boolean, onTap: (() -> Unit)?) {
+private fun rowAction(item: JsonObject, onTap: ((JsonObject) -> Unit)?): RowAction? {
+    val ref = LocalValueRef.current
+    val id = itemId(item)
+    return when {
+        item["more"] is JsonObject && ref != null && id != null -> RowAction(opens = true) { Sheet.open = ref to id }
+        item["tap"] != null && onTap != null -> RowAction(opens = false) { onTap(item) }
+        else -> null
+    }
+}
+
+private class RowAction(val opens: Boolean, val run: () -> Unit)
+
+@Composable
+private fun ItemRow(item: JsonObject, compact: Boolean, action: RowAction?) {
     val status = item.text("status", "state")
     val alert = item.flag("needsYou", "alert", "highlight")
     // A flagged row turns amber, unless its status already says it failed.
@@ -101,7 +116,7 @@ private fun ItemRow(item: JsonObject, compact: Boolean, onTap: (() -> Unit)?) {
             .fillMaxWidth()
             .background(Palette.chip, RoundedCornerShape(10.dp))
             .border(1.dp, if (alert) color else Color.Transparent, RoundedCornerShape(10.dp))
-            .then(if (onTap != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onTap) else Modifier)
+            .then(if (action != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = action.run) else Modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -127,6 +142,10 @@ private fun ItemRow(item: JsonObject, compact: Boolean, onTap: (() -> Unit)?) {
         if (!compact && status != null) {
             Spacer(Modifier.size(10.dp))
             StatusLabel(status, color)
+        }
+        if (action?.opens == true) {
+            Spacer(Modifier.size(6.dp))
+            Icon(Icons.ChevronRight, contentDescription = null, tint = Palette.muted, modifier = Modifier.size(18.dp))
         }
     }
 }

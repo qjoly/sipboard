@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -88,7 +89,7 @@ fun PanelScreen() {
 
     val bySource = sources.values.sortedBy { it.name.lowercase() }.map { Screen.OfSource(it) }
     val pages: List<Screen> = composed.map { Screen.Composed(it) } + if (settings.sourcePages || composed.isEmpty()) bySource else emptyList()
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
             .background(Palette.bg)
@@ -100,30 +101,34 @@ fun PanelScreen() {
                 }
             },
     ) {
-        if (pages.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PairingCard() }
-            if (server.error != null) BottomBar(null, sources, 0, 0, settings.rotate, server.error, now)
-            return@Column
-        }
-
-        val pager = rememberPagerState(initialPage = LOOPS / 2 * pages.size) { LOOPS * pages.size }
-        val index = pager.currentPage % pages.size
-        LaunchedEffect(pager, settings.rotate, settings.rotateSeconds, pages.size, lastTouch, pager.settledPage) {
-            if (!settings.rotate || pages.size < 2) return@LaunchedEffect
-            delay(settings.rotateSeconds * 1000L)
-            pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(700))
-        }
-        HorizontalPager(
-            state = pager,
-            modifier = Modifier.weight(1f),
-            key = { it },
-        ) { page ->
-            when (val screen = pages[page % pages.size]) {
-                is Screen.Composed -> ComposedPage(screen.page, sources)
-                is Screen.OfSource -> SourcePage(screen.source)
+        Column(Modifier.fillMaxSize()) {
+            if (pages.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PairingCard() }
+                if (server.error != null) BottomBar(null, sources, 0, 0, settings.rotate, server.error, now)
+                return@Column
             }
+
+            val pager = rememberPagerState(initialPage = LOOPS / 2 * pages.size) { LOOPS * pages.size }
+            val index = pager.currentPage % pages.size
+            val reading = Sheet.open != null
+            LaunchedEffect(pager, settings.rotate, settings.rotateSeconds, pages.size, lastTouch, pager.settledPage, reading) {
+                if (!settings.rotate || pages.size < 2 || reading) return@LaunchedEffect
+                delay(settings.rotateSeconds * 1000L)
+                pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(700))
+            }
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.weight(1f),
+                key = { it },
+            ) { page ->
+                when (val screen = pages[page % pages.size]) {
+                    is Screen.Composed -> ComposedPage(screen.page, sources)
+                    is Screen.OfSource -> SourcePage(screen.source)
+                }
+            }
+            BottomBar(pages[index], sources, index, pages.size, settings.rotate, server.error, now)
         }
-        BottomBar(pages[index], sources, index, pages.size, settings.rotate, server.error, now)
+        SheetOverlay(sources, lastTouch)
     }
 }
 
@@ -138,11 +143,13 @@ private fun SourcePage(source: Source) {
     ) {
         items(entries, key = { it.key }) { (key, value) ->
             val onTap: ((JsonObject) -> Unit)? = if (source.actionable) { item -> PanelState.tap(source.id, key, item) } else null
-            if (isBare(value)) {
-                ValueView(value, onTap)
-            } else {
-                // A value that names itself (`label`) needs no key header.
-                Card(if ((value as? JsonObject)?.get("label") == null) key else null) { ValueView(value, onTap) }
+            CompositionLocalProvider(LocalValueRef provides ValueRef(source.id, key)) {
+                if (isBare(value)) {
+                    ValueView(value, onTap)
+                } else {
+                    // A value that names itself (`label`) needs no key header.
+                    Card(if ((value as? JsonObject)?.get("label") == null) key else null) { ValueView(value, onTap) }
+                }
             }
         }
     }
@@ -164,14 +171,16 @@ private fun ComposedPage(page: Page, sources: Map<String, Source>) {
             val source = sources[widget.source]
             val value = source?.state?.get(widget.key)
             val onTap: ((JsonObject) -> Unit)? = if (source?.actionable == true) { item -> PanelState.tap(source.id, widget.key, item) } else null
-            if (value != null && isBare(value)) {
-                ValueView(value, onTap)
-            } else {
-                Card(widget.title ?: widget.key.takeIf { (value as? JsonObject)?.get("label") == null }) {
-                    if (value == null) {
-                        Text("Waiting for ${widget.source}…", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        ValueView(value, onTap)
+            CompositionLocalProvider(LocalValueRef provides ValueRef(widget.source, widget.key)) {
+                if (value != null && isBare(value)) {
+                    ValueView(value, onTap)
+                } else {
+                    Card(widget.title ?: widget.key.takeIf { (value as? JsonObject)?.get("label") == null }) {
+                        if (value == null) {
+                            Text("Waiting for ${widget.source}…", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            ValueView(value, onTap)
+                        }
                     }
                 }
             }
