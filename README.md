@@ -100,8 +100,9 @@ mise run demo
 
 ### Pages
 
-A page places values from any source in a grid; `"span": "full"` takes a whole row. Pages come first,
-then one page per source (`"sourcePages": false` hides those).
+A page places values from any source in columns that reach the bottom of the screen: a chart grows,
+or else the last card stretches. `"span": "full"` takes a whole row and keeps cards at their own height.
+Pages come first, then one page per source (`"sourcePages": false` hides those).
 
 ```bash
 curl -X PUT http://192.0.2.10:4124/v1/pages -d '[{"id": "today", "title": "Today", "columns": 2, "widgets": [

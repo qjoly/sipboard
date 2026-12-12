@@ -157,6 +157,11 @@ private fun SourcePage(source: Source) {
 
 @Composable
 private fun ComposedPage(page: Page, sources: Map<String, Source>) {
+    if (page.widgets.none { it.span == "full" }) FilledPage(page, sources) else StaggeredPage(page, sources)
+}
+
+@Composable
+private fun StaggeredPage(page: Page, sources: Map<String, Source>) {
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(page.columns.coerceIn(1, 4)),
         modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp),
