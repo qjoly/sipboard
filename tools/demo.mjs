@@ -44,6 +44,17 @@ await http('PUT', '/v1/pages', [
     ],
   },
   {
+    id: 'demo-series', title: 'Series', columns: 3, widgets: [
+      { source: 'series', key: 'upcoming', title: 'Coming up', column: 1 },
+      { source: 'series', key: 'queue', title: 'Downloads', column: 2 },
+      { source: 'series', key: 'recent', title: 'Recently added', column: 3 },
+      { source: 'series', key: 'health', title: 'Health', span: 'tile' },
+      { source: 'series', key: 'missing', title: 'Missing', span: 'tile' },
+      { source: 'series', key: 'queue', title: 'Downloads', span: 'tile' },
+      { source: 'series', key: 'disk', title: 'Disk', span: 'tile' },
+    ],
+  },
+  {
     id: 'demo-live', title: 'Twitch', columns: 3, widgets: [
       { source: 'stream', key: 'stream', column: 1 },
       { source: 'stream', key: 'events', title: 'Events', column: 2 },
@@ -461,6 +472,57 @@ const chatter = setInterval(() => {
   pushChat().catch(() => {})
 }, 2500)
 
+// ── Series: the way the sonarr connector publishes them.
+const show = (key, value) => http('POST', `/v1/sources/series/state/${key}?name=Sonarr&kind=sonarr`, value)
+const clock = (days, h, m = 0) => {
+  const d = new Date(at(days, h, m))
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return days === 0 ? `Today ${time}` : `Tomorrow ${time}`
+}
+await show('upcoming', {
+  empty: 'Nothing airs in the next 7 days',
+  items: [
+    { title: 'The Long Harbor', subtitle: `${clock(0, 3)} · S03E07`, detail: 'Low Water', status: 'Downloaded' },
+    { title: 'Copper & Pine', subtitle: `${clock(0, 9)} · S01E04`, detail: 'The Second Kiln', status: 'Downloading' },
+    { title: 'Orbit Street', subtitle: `${clock(0, 21)} · S02E10`, detail: 'Apogee' },
+    { title: 'Night Shift Kitchen', subtitle: `${clock(1, 2, 30)} · S05E02`, detail: 'Mise en Place' },
+    { title: 'Lanternfall', subtitle: `${clock(1, 22)} · S01E01`, detail: 'Pilot' },
+  ],
+})
+const downloads = [
+  { id: 1, title: 'Copper & Pine', code: 'S01E04', detail: 'The Second Kiln', progress: 46, status: 'Downloading' },
+  { id: 2, title: 'The Quiet Valley', code: 'S02E01–10', progress: 81, status: 'Downloading' },
+  { id: 3, title: 'Orbit Street', subtitle: 'No files found are eligible for import', status: 'Blocked', needsYou: true },
+  { id: 4, title: 'Night Shift Kitchen', code: 'S04E12', detail: 'Last Service', status: 'Queued' },
+]
+const pushQueue = () => show('queue', {
+  empty: 'Nothing downloading',
+  items: downloads.map(({ progress, code, ...d }) => ({
+    ...d,
+    ...(code && { subtitle: [...(progress !== undefined ? [`${progress}%`, `${Math.max(1, Math.round((100 - progress) / 3))}m`] : []), code].join(' · ') }),
+  })),
+})
+await pushQueue()
+await show('recent', {
+  empty: 'Nothing imported yet',
+  items: [
+    ['The Long Harbor', 'S03E07 · Low Water', '40 min ago', 'WEBDL-1080p'],
+    ['Lanternfall', 'S00E01 · Teaser', '3 h ago', 'WEBDL-720p'],
+    ['Copper & Pine', 'S01E03 · Glaze', '1 d ago', 'WEBDL-1080p'],
+    ['The Quiet Valley', 'S01E10 · First Snow', '2 d ago', 'Bluray-1080p'],
+    ['Orbit Street', 'S02E09 · Perigee', '6 d ago', 'HDTV-1080p'],
+  ].map(([title, episode, ago, status]) => {
+    const [code, name] = episode.split(' · ')
+    return { title, subtitle: `${code} · ${ago}`, detail: name, status }
+  }),
+})
+await show('health', {
+  value: 1, label: 'Sonarr health',
+  items: [{ title: 'Indexers unavailable due to failures: Harbor Index', subtitle: 'Indexer status', status: 'warning', needsYou: true }],
+})
+await show('missing', { value: 12, label: 'aired, not downloaded' })
+await show('disk', { value: '1.4', unit: 'TB', label: 'free on /tv' })
+
 pushSessions()
 pushLights()
 pushMusic()
@@ -481,6 +543,8 @@ const timer = setInterval(async () => {
   await pushCpu().catch(() => {})
   Object.assign(print, { progress: Math.min(0.99, print.progress + 0.004), elapsed: print.elapsed + 30 })
   await pushPrint().catch(() => {})
+  downloads.forEach((d) => d.progress !== undefined && (d.progress = Math.min(99, d.progress + 1)))
+  await pushQueue().catch(() => {})
   audience.push(Math.max(40, audience.at(-1) + Math.round((Math.random() - 0.45) * 12)))
   await pushStream().catch(() => {})
 }, 4000)
@@ -492,7 +556,7 @@ process.on('SIGINT', async () => {
   agents.close()
   home.close()
   art.close()
-  for (const id of ['infra', 'agents', 'home', 'code', 'workshop', 'stream']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
+  for (const id of ['infra', 'agents', 'home', 'code', 'workshop', 'stream', 'series']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
   process.exit(0)

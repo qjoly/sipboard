@@ -42,6 +42,9 @@ object Connectors {
         "github" to Kind(GithubConfig.serializer(), Github.SOURCE_ID, { it.url }, setOf("token", "notificationsToken")) { c, h -> Github(c, h) },
         "moonraker" to Kind(MoonrakerConfig.serializer(), Moonraker.SOURCE_ID, { it.url }, setOf("apiKey")) { c, h -> Moonraker(c, h) },
         "radar" to Kind(RadarConfig.serializer(), Radar.SOURCE_ID, { it.url }, emptySet()) { c, h -> Radar(c, h) },
+        "plex" to Kind(PlexConfig.serializer(), Plex.SOURCE_ID, { it.url ?: Plex.PLEX_TV }, setOf("token")) { c, h -> Plex(c, h) },
+        "radarr" to Kind(RadarrConfig.serializer(), Radarr.SOURCE_ID, { it.url }, setOf("apiKey", "proxyPassword")) { c, h -> Radarr(c, h) },
+        "sonarr" to Kind(SonarrConfig.serializer(), Sonarr.SOURCE_ID, { it.url }, setOf("apiKey", "proxyPassword")) { c, h -> Sonarr(c, h) },
         "twitch" to Kind(TwitchConfig.serializer(), Twitch.SOURCE_ID, { it.url }, setOf("accessToken", "refreshToken")) { c, h -> Twitch(c, h) },
     )
 

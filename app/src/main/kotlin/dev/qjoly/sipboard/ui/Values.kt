@@ -71,7 +71,7 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
             value["buttons"] is JsonArray -> Buttons(value, onTap)
             value["condition"] != null && value["temperature"] != null -> WeatherView(value)
             value["value"] is JsonPrimitive && value["items"] is JsonArray -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Stat(value.text("value")!!, value.text("unit"), value.text("label"))
+                Stat(value.text("value")!!, value.text("unit"), value.text("label"), value.text("status"))
                 ValueView(value["items"]!!, onTap)
             }
             value["items"] is JsonArray -> {
@@ -82,7 +82,7 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
                     ValueView(value["items"]!!, onTap)
                 }
             }
-            value["value"] is JsonPrimitive -> Stat(value.text("value")!!, value.text("unit"), value.text("label"))
+            value["value"] is JsonPrimitive -> Stat(value.text("value")!!, value.text("unit"), value.text("label"), value.text("status"))
             else -> KeyValues(value)
         }
         is JsonPrimitive -> when {
@@ -190,13 +190,13 @@ private fun ItemRow(item: JsonObject, compact: Boolean, action: RowAction?) {
 }
 
 @Composable
-private fun Stat(value: String, unit: String?, label: String?) {
+private fun Stat(value: String, unit: String?, label: String?, status: String? = null) {
     Column {
         if (label != null) Text(label, color = Palette.muted, style = MaterialTheme.typography.labelMedium)
         Row(verticalAlignment = Alignment.Bottom) {
             val shown = grouped(value)
             Text(
-                shown, color = Palette.fg, fontSize = if (shown.length > 7) 30.sp else 40.sp, fontWeight = FontWeight.SemiBold,
+                shown, color = statusTint(status), fontSize = if (shown.length > 7) 30.sp else 40.sp, fontWeight = FontWeight.SemiBold,
                 fontFamily = Inter, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (unit != null) {
@@ -223,12 +223,16 @@ private fun KeyValues(obj: JsonObject) {
 }
 
 fun statusColor(status: String?): Color = when (status?.lowercase()) {
-    "ok", "success", "passed", "passing", "approved", "done", "working", "running", "online", "on", "up", "live" -> Palette.working
-    "waiting", "warning", "pending", "attention", "queued", "firing" -> Palette.warning
-    "error", "failed", "failure", "failing", "danger", "down", "offline", "unavailable", "critical" -> Palette.danger
+    "ok", "success", "passed", "passing", "approved", "done", "working", "running", "online", "on", "up", "live",
+    "downloading", "downloaded", "importing", "playing" -> Palette.working
+    "waiting", "warning", "pending", "attention", "queued", "firing", "missing", "buffering", "outofsync", "late", "restarted" -> Palette.warning
+    "error", "failed", "failure", "failing", "danger", "down", "offline", "unavailable", "critical", "blocked", "degraded", "crashloop" -> Palette.danger
     "background" -> Palette.background
     else -> Palette.idle
 }
+
+/** A value's own colour from its status word, or the plain text colour. */
+fun statusTint(status: String?): Color = status?.let(::statusColor)?.takeIf { it != Palette.idle } ?: Palette.fg
 
 /** Whole numbers from 10,000 up get thousands separators. */
 fun grouped(value: String): String =

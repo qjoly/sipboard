@@ -26,18 +26,27 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** One chart: a Grafana panel link (`…/d/<uid>/…?viewPanel=N`), or a raw `expr` on `datasource` (uid). */
+/**
+ * One value: a Grafana panel link (`…/d/<uid>/…?viewPanel=N`), or a raw `expr` (PromQL, LogQL…) or `sql` on `datasource`
+ * (uid). [shape] is `chart`, `stat` or `list`; a panel's type picks it otherwise (stat and gauge → stat, table → list).
+ */
 @Serializable
 data class GrafanaChart(
     val id: String,
     val panel: String? = null,
     val datasource: String? = null,
     val expr: String? = null,
+    val sql: String? = null,
     val title: String? = null,
     /** Lookback such as `6h`; defaults to the link's `from`, then 6h. */
     val range: String? = null,
     val refresh: Int = 60,
     val unit: String? = null,
+    val shape: String? = null,
+    /** A stat's caption. */
+    val label: String? = null,
+    /** What a list says when it has no row. */
+    val empty: String? = null,
 )
 
 @Serializable
@@ -49,7 +58,14 @@ private val NICE_INTERVALS = listOf(15, 30, 60, 120, 300, 600, 900, 1800, 3600, 
 
 /** Runs Grafana queries on a timer and publishes each chart under the `grafana` source. */
 class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient) : Connector {
-    private class Query(val title: String?, val unit: String?, val from: String, val targets: List<JsonObject>) {
+    private class Query(
+        val title: String?,
+        val unit: String?,
+        val from: String,
+        val targets: List<JsonObject>,
+        val shape: String = "chart",
+        val panel: JsonObject? = null,
+    ) {
         // Rounded like Grafana does, so buckets line up with scrape intervals instead of aliasing.
         val intervalMs = (durationMs(from.removePrefix("now-")) / MAX_POINTS).let { raw -> NICE_INTERVALS.firstOrNull { it >= raw } ?: raw }
     }
@@ -78,7 +94,11 @@ class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient)
             val query = resolve(chart)
             val frames = queryData(query)
             setHealthy(true)
-            chartJson(query, frames)
+            when (query.shape) {
+                "stat" -> statJson(chart, query, frames)
+                "list" -> listJson(chart, query, frames)
+                else -> chartJson(query, frames)
+            }
         } catch (e: AuthException) {
             setHealthy(false)
             status("Grafana refused the token")
@@ -106,15 +126,27 @@ class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient)
     private fun resolve(chart: GrafanaChart): Query {
         val explicitFrom = chart.range?.let { "now-$it" }
         if (chart.panel == null) {
-            val expr = chart.expr ?: throw ChartException("Set `panel` or `expr`")
-            val ds = chart.datasource ?: throw ChartException("`expr` needs `datasource` (uid)")
+            val ds = chart.datasource ?: throw ChartException("`expr` and `sql` need `datasource` (uid)")
+            val shape = chart.shape ?: "chart"
             val target = buildJsonObject {
                 put("refId", "A")
-                put("expr", expr)
-                put("range", true)
                 put("datasource", buildJsonObject { put("uid", ds) })
+                when {
+                    chart.sql != null -> {
+                        // Series for a chart; one table otherwise, which a stat reduces and a list reads row by row.
+                        put("rawSql", chart.sql)
+                        put("editorType", "sql")
+                        put("format", if (shape == "chart") 0 else 1)
+                        put("queryType", if (shape == "chart") "timeseries" else "table")
+                    }
+                    chart.expr != null -> {
+                        put("expr", chart.expr)
+                        put("range", true)
+                    }
+                    else -> throw ChartException("Set `panel`, `expr` or `sql`")
+                }
             }
-            return Query(chart.title ?: chart.id, chart.unit, explicitFrom ?: "now-6h", listOf(target))
+            return Query(chart.title, chart.unit, explicitFrom ?: "now-6h", listOf(target), shape)
         }
 
         val link = chart.panel.toHttpUrlOrNull() ?: throw ChartException("Invalid panel link")
@@ -138,7 +170,12 @@ class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient)
         if (targets.isEmpty()) throw ChartException("Panel $panelId has no query")
         val unit = chart.unit ?: panel.path("fieldConfig", "defaults", "unit")
         val title = chart.title ?: (panel["title"] as? JsonPrimitive)?.contentOrNull
-        return Query(title, unit, explicitFrom ?: link.queryParameter("from") ?: "now-6h", targets)
+        val shape = chart.shape ?: when ((panel["type"] as? JsonPrimitive)?.contentOrNull) {
+            "stat", "gauge", "bargauge" -> "stat"
+            "table" -> "list"
+            else -> "chart"
+        }
+        return Query(title, unit, explicitFrom ?: link.queryParameter("from") ?: "now-6h", targets, shape, panel)
     }
 
     private fun queryData(query: Query): List<Pair<JsonObject, JsonObject>> {
@@ -193,6 +230,96 @@ class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient)
             query.title?.let { put("label", it) }
             unit?.let { put("unit", it) }
             put("series", series)
+        }
+    }
+
+    /** The panel's reduction of each field, its unit and value mappings: `{value, unit, label, status}`. */
+    private fun statJson(chart: GrafanaChart, query: Query, frames: List<Pair<JsonObject, JsonObject>>): JsonObject {
+        val calc = (query.panel?.path2("options", "reduceOptions") as? JsonObject)?.get("calcs")
+            ?.let { ((it as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull } ?: "lastNotNull"
+        val defaults = query.panel?.path2("fieldConfig", "defaults") as? JsonObject
+        val mappings = (defaults?.get("mappings") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val decimals = (defaults?.get("decimals") as? JsonPrimitive)?.intOrNull
+        val cutoff = System.currentTimeMillis() - query.intervalMs
+        val stats = frames.flatMap { (target, frame) ->
+            val fields = (frame.path2("schema", "fields") as? JsonArray).orEmpty().map { it as JsonObject }
+            val values = (frame.path2("data", "values") as? JsonArray).orEmpty().map { it as? JsonArray }
+            val timeIdx = fields.indexOfFirst { (it["type"] as? JsonPrimitive)?.contentOrNull == "time" }
+            // Like a chart, skip the bucket still being filled.
+            val rows = values.getOrNull(timeIdx)?.let { times -> times.indices.filter { j -> ((times[j] as? JsonPrimitive)?.longOrNull ?: 0) <= cutoff } }
+            fields.mapIndexedNotNull { i, field ->
+                val type = (field["type"] as? JsonPrimitive)?.contentOrNull
+                if (i == timeIdx || (type != "number" && type != "string")) return@mapIndexedNotNull null
+                val column = values.getOrNull(i).orEmpty().let { col -> rows?.map { col.getOrNull(it) } ?: col.toList() }
+                val cells = column.mapNotNull { it as? JsonPrimitive }.filter { it !is JsonNull }
+                val name = (field["name"] as? JsonPrimitive)?.contentOrNull
+                (if (name == "status") "status" else seriesName(target, frame, field)) to if (type == "number") reduce(cells.mapNotNull { it.doubleOrNull }, calc)?.let(::JsonPrimitive) else cells.lastOrNull()
+            }
+        }.filter { it.second != null }
+        // A query can name its own colour in a `status` column.
+        val ownStatus = stats.lastOrNull { it.first == "status" }?.second?.contentOrNull
+        val values = stats.filter { it.first != "status" }
+        fun shown(v: JsonPrimitive): Triple<String, String?, String?> {
+            val number = v.doubleOrNull
+            mapped(v.content, number, mappings)?.let { (text, color) -> return Triple(text, null, color) }
+            return if (number == null) Triple(v.content, null, ownStatus) else formatStat(number, query.unit, decimals).let { Triple(it.first, it.second, ownStatus) }
+        }
+        if (values.size > 1) {
+            return buildJsonObject {
+                put("items", buildJsonArray {
+                    values.forEach { (name, v) ->
+                        val (text, unit, _) = shown(v!!)
+                        add(buildJsonObject {
+                            put("title", name)
+                            put("status", listOfNotNull(text, unit).joinToString(" "))
+                        })
+                    }
+                })
+            }
+        }
+        return buildJsonObject {
+            val (text, unit, status) = values.firstOrNull()?.second?.let(::shown) ?: Triple("–", null, null)
+            put("value", text)
+            unit?.let { put("unit", it) }
+            chart.label?.let { put("label", it) }
+            status?.let { put("status", it) }
+        }
+    }
+
+    /** Table rows as list items. Columns named like item fields (`title`, `subtitle`, `status`, `needsYou`…) are kept as they are. */
+    private fun listJson(chart: GrafanaChart, query: Query, frames: List<Pair<JsonObject, JsonObject>>): JsonObject {
+        val items = frames.flatMap { (_, frame) ->
+            val fields = (frame.path2("schema", "fields") as? JsonArray).orEmpty().map { it as JsonObject }
+            val names = fields.map { (it["name"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+            val types = fields.map { (it["type"] as? JsonPrimitive)?.contentOrNull }
+            val values = (frame.path2("data", "values") as? JsonArray).orEmpty().map { it as? JsonArray }
+            val rows = values.firstOrNull()?.size ?: 0
+            val named = names.any { it in ITEM_FIELDS }
+            (0 until rows).map { r ->
+                val cells = names.indices.map { c -> values.getOrNull(c)?.getOrNull(r) as? JsonPrimitive }
+                buildJsonObject {
+                    if (named) {
+                        names.forEachIndexed { c, name ->
+                            val cell = cells[c] ?: return@forEachIndexed
+                            if (cell is JsonNull) return@forEachIndexed
+                            // SQL booleans often arrive as 0 and 1.
+                            put(name, if (name in FLAGS && cell.doubleOrNull != null) JsonPrimitive(cell.doubleOrNull != 0.0) else cell)
+                        }
+                    } else {
+                        // A plain table: the first text column names the row, the others describe it, the last number is its status.
+                        val texts = names.indices.filter { types[it] == "string" }.mapNotNull { cells[it]?.contentOrNull?.takeIf(String::isNotBlank) }
+                        put("title", texts.firstOrNull() ?: "?")
+                        if (texts.size > 1) put("subtitle", texts.drop(1).joinToString(" · "))
+                        names.indices.lastOrNull { types[it] == "number" }?.let { c ->
+                            cells[c]?.doubleOrNull?.let { put("status", formatStat(it, query.unit, null).let { (v, u) -> listOfNotNull(v, u).joinToString(" ") }) }
+                        }
+                    }
+                }
+            }
+        }.take(50)
+        return buildJsonObject {
+            put("empty", chart.empty ?: "Nothing to show")
+            put("items", JsonArray(items))
         }
     }
 
@@ -295,6 +422,8 @@ class Grafana(private val config: GrafanaConfig, private val http: OkHttpClient)
 
     companion object {
         const val SOURCE_ID = "grafana"
+        private val ITEM_FIELDS = setOf("title", "name", "label", "subtitle", "status", "state", "detail")
+        private val FLAGS = setOf("needsYou", "alert", "highlight")
         private val JSON = "application/json".toMediaType()
     }
 }
@@ -384,4 +513,78 @@ private fun displayUnit(unit: String?): Pair<String?, Double> = when (unit) {
     "celsius" -> "°C" to 1.0
     "watt" -> "W" to 1.0
     else -> unit to 1.0
+}
+
+private fun reduce(values: List<Double>, calc: String): Double? = when (calc) {
+    "max" -> values.maxOrNull()
+    "min" -> values.minOrNull()
+    "mean" -> values.takeIf { it.isNotEmpty() }?.average()
+    "sum" -> values.takeIf { it.isNotEmpty() }?.sum()
+    "count" -> values.size.toDouble()
+    "first", "firstNotNull" -> values.firstOrNull()
+    else -> values.lastOrNull()
+}
+
+/** A panel's value mapping: the text to show and a status word from its colour. */
+private fun mapped(raw: String, number: Double?, mappings: List<JsonObject>): Pair<String, String?>? {
+    for (m in mappings) {
+        val options = m["options"] as? JsonObject ?: continue
+        val result = when ((m["type"] as? JsonPrimitive)?.contentOrNull) {
+            "value" -> (options[raw] ?: number?.let { n -> options.entries.firstOrNull { it.key.toDoubleOrNull() == n }?.value }) as? JsonObject
+            "range" -> {
+                val from = (options["from"] as? JsonPrimitive)?.doubleOrNull ?: Double.NEGATIVE_INFINITY
+                val to = (options["to"] as? JsonPrimitive)?.doubleOrNull ?: Double.POSITIVE_INFINITY
+                options["result"].takeIf { number != null && number in from..to } as? JsonObject
+            }
+            else -> null
+        } ?: continue
+        val text = (result["text"] as? JsonPrimitive)?.contentOrNull ?: raw
+        val color = (result["color"] as? JsonPrimitive)?.contentOrNull?.lowercase()
+        val status = when {
+            color == null -> null
+            "red" in color -> "critical"
+            "orange" in color || "yellow" in color -> "warning"
+            "green" in color -> "ok"
+            else -> null
+        }
+        return text to status
+    }
+    return null
+}
+
+/** A number in the panel's unit, as the value and the unit word to print beside it. */
+private fun formatStat(v: Double, unit: String?, decimals: Int?): Pair<String, String?> {
+    fun num(x: Double): String {
+        val d = decimals ?: when {
+            kotlin.math.abs(x) >= 100 || x == Math.rint(x) -> 0
+            kotlin.math.abs(x) >= 1 -> 1
+            else -> 2
+        }
+        return String.format(java.util.Locale.US, "%.${d}f", x).let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
+    }
+    fun scaled(x: Double, base: Double, units: List<String>): Pair<String, String> {
+        var value = x
+        var i = 0
+        while (kotlin.math.abs(value) >= base && i < units.size - 1) {
+            value /= base
+            i++
+        }
+        return num(value) to units[i]
+    }
+    return when (unit) {
+        "bytes" -> scaled(v, 1024.0, listOf("B", "KiB", "MiB", "GiB", "TiB", "PiB"))
+        "decbytes" -> scaled(v, 1000.0, listOf("B", "KB", "MB", "GB", "TB", "PB"))
+        "percent" -> num(v) to "%"
+        "percentunit" -> num(v * 100) to "%"
+        "reqps" -> num(v) to "req/s"
+        "ops" -> num(v) to "ops/s"
+        "s" -> when {
+            v < 60 -> num(v) to "s"
+            v < 3600 -> num(v / 60) to "min"
+            v < 86400 -> num(v / 3600) to "h"
+            else -> num(v / 86400) to "d"
+        }
+        null, "", "none", "short" -> num(v) to null
+        else -> num(v) to unit
+    }
 }

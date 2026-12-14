@@ -49,7 +49,7 @@ class Fit(val plotExtra: Dp, val onHidden: (Int) -> Unit) {
 val LocalFit = staticCompositionLocalOf<Fit?> { null }
 
 private val GAP = 16.dp
-private val CHART_SHRINK = 60.dp
+private val CHART_SHRINK = 100.dp
 private val MIN_LIST_CARD = 120.dp
 
 // Natural card heights per page, kept while the page is off screen so it comes back laid out.
@@ -57,8 +57,8 @@ private val heightsByPage = mutableMapOf<String, SnapshotStateMap<Int, Int>>()
 
 /**
  * Columns that reach the bottom of the screen. Each card goes to the shortest column, as in a staggered
- * grid, unless pinned with `column`; then in each column a chart, a map or a stream grows its plot, or else the last card
- * that is not a bare tile stretches. Widgets with `span: "tile"` sit in one row of small tiles under the columns.
+ * grid, unless pinned with `column`; then in each column the charts, maps and streams share the height left, or else the
+ * last card that is not a bare tile stretches. Widgets with `span: "tile"` sit in one row of small tiles under the columns.
  */
 @Composable
 fun FilledPage(page: Page, sources: Map<String, Source>) {
@@ -90,14 +90,16 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                 repeat(columns) { c ->
                     val mine = cards.filter { columnOf[it] == c }
-                    val stretched = mine.firstOrNull { isChart(values[it]) } ?: mine.lastOrNull { values[it] != null && !isBare(values[it]) }
+                    // Charts share the column's spare height; without one, the last list takes it.
+                    val stretched = mine.filter { isChart(values[it]) }
+                        .ifEmpty { listOfNotNull(mine.lastOrNull { values[it] != null && !isBare(values[it]) }) }
                     Column(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(GAP),
                     ) {
                         mine.forEach { i ->
                             key(i) {
-                                val extra = if (measured && i == stretched) available - totals[c] + gap else 0
+                                val extra = if (measured && i in stretched) (available - totals[c] + gap) / stretched.size else 0
                                 PageWidget(
                                     page.widgets[i], sources, values[i], natural[i] ?: 0, extra,
                                     onDrawn = { drawn[i] = it; report(i) },

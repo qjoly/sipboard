@@ -14,11 +14,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.qjoly.sipboard.Widget
@@ -52,8 +56,8 @@ fun PageTile(widget: Widget, value: JsonElement?, modifier: Modifier = Modifier)
         when {
             value == null -> Text("Waiting for ${widget.source}…", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
             number != null -> Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(grouped(number), color = Palette.fg, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, fontFamily = Inter, maxLines = 1)
-                text("unit")?.let { Text(it, color = Palette.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 5.dp)) }
+                Text(grouped(number), color = statusTint(text("status")), fontSize = 32.sp, fontWeight = FontWeight.SemiBold, fontFamily = Inter, maxLines = 1)
+                text("unit")?.let { Text(it, color = Palette.muted, fontSize = 15.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp)) }
                 // The first item that waits on you says what the number is about; else the label, unless it is the title.
                 val first = items?.filter { it.flag("needsYou") || it.flag("alert") }
                 if (!first.isNullOrEmpty()) {
@@ -68,15 +72,20 @@ fun PageTile(widget: Widget, value: JsonElement?, modifier: Modifier = Modifier)
                     }
                 }
             }
+            items != null && items.isEmpty() ->
+                Text(text("empty") ?: "None", color = Palette.muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             items != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // A legend of the statuses, worst first, then the names of the items that call for attention.
                 val groups = items.groupBy { it.status()?.lowercase() ?: "–" }.entries
                     .sortedWith(compareBy({ severity(statusColor(it.key)) }, { -it.value.size }))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                FittingRow(14.dp) {
                     groups.take(3).forEach { (status, list) ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Dot(statusColor(status))
-                            Text("${list.size} $status", color = Palette.fg, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Text(
+                                "${list.size} $status", color = Palette.fg, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -106,4 +115,29 @@ private fun severity(color: Color) = when (color) {
     Palette.warning -> 1
     Palette.working -> 2
     else -> 3
+}
+
+/** A row that leaves out the children that no longer fit, so the first ones keep their whole text. */
+@Composable
+private fun FittingRow(spacing: Dp, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val all = measurables.map { it.measure(Constraints(maxWidth = constraints.maxWidth)) }
+        val shown = mutableListOf<Placeable>()
+        var width = 0
+        for (p in all) {
+            val start = if (shown.isEmpty()) 0 else width + gap
+            if (shown.isNotEmpty() && start + p.width > constraints.maxWidth) break
+            shown += p
+            width = start + p.width
+        }
+        val height = shown.maxOfOrNull { it.height } ?: 0
+        layout(width, height) {
+            var x = 0
+            shown.forEach {
+                it.place(x, (height - it.height) / 2)
+                x += it.width + gap
+            }
+        }
+    }
 }

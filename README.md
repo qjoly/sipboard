@@ -24,12 +24,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a rain radar map, a light switch, a music player), a Code page (notifications, agents with one opened to its detail sheet, tiles for reviews and mentions), an Infra page (live charts, alerts, a 3D print) and a Twitch page (a live stream, its events and chat)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a rain radar map, a light switch, a music player), a Code page (notifications, agents with one opened to its detail sheet, tiles for reviews and mentions), an Infra page (live charts, alerts, a 3D print), a Series page (episodes coming up, downloads, recent imports) and a Twitch page (a live stream, its events and chat)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
 with `curl`, a service over WebSocket, or the connectors built in for Home Assistant, Grafana, SigNoz,
-GitHub, Klipper printers, the rain radar and Twitch.
+GitHub, Klipper printers, the rain radar, Sonarr, Radarr, Plex and Twitch.
 Values are drawn from the shape of their JSON, so a new source needs no change to the app.
 
 ## Features
@@ -48,6 +48,8 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 - **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
 - **Alerts.** SigNoz alerts that are firing, by cluster and severity.
 - **Rain radar.** A small dark map centred on your home, with the last two hours of rain looping over it.
+- **Series.** From Sonarr: the episodes coming up, downloads with their progress, what was just added, health
+  warnings, missing episodes and free disk space.
 - **Twitch.** Your stream's preview, its viewers over time, follows, subs, bits and raids as they happen, and the
   chat with its emotes. The page comes forward when you go live.
 - **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
@@ -63,7 +65,10 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
   </tr>
   <tr>
     <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert and a 3D print"></td>
-    <td><img src="assets/twitch.png" alt="Twitch page: a live stream's preview and viewer curve, follows, subs and raids, the chat with emotes, and tiles for viewers, followers and subs"></td>
+    <td><img src="assets/series.png" alt="Series page: episodes coming up, downloads with their progress and a blocked import, recent imports, and tiles for health, missing episodes, downloads and free space"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="assets/twitch.png" width="50%" alt="Twitch page: a live stream's preview and viewer curve, follows, subs and raids, the chat with emotes, and tiles for viewers, followers and subs"></td>
   </tr>
 </table>
 
@@ -141,11 +146,14 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 | Connector | Publishes | Token |
 |---|---|---|
 | `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group, a player per `media` entry, events per `agenda` entry | Long-lived access token |
-| `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
+| `grafana` | One value per `charts` entry: a panel link, a raw `expr`, or a raw `sql` on a `datasource`. A stat or gauge panel gives a number coloured by its value mappings, a table a list; `shape` (`chart`, `stat`, `list`) forces one. SQL columns named `title`, `subtitle`, `status` or `needsYou` become list fields, and a `status` column colours a stat. `label` captions a stat, `empty` is what an empty list says | Service account, Viewer role |
 | `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
 | `github` | `reviews` (waiting for your review), `pulls` (yours, with CI), `ci` (default branch of `repos`, or your latest pushed), `notifications` (unread, with `notificationsToken`; `notificationsIgnore` drops repositories), `mentions` (those that mention or assign you) | Fine-grained token, read-only: contents, pull requests, commit statuses; it sees one owner's repositories. Notifications need a classic token with the `notifications` scope as `notificationsToken` |
 | `moonraker` | `print`: state, file, thumbnail, progress, time left, temperatures. `url` is Moonraker's, or Fluidd's / Mainsail's | `apiKey` only if Moonraker asks for one |
+| `plex` | `playing` (who watches what, with progress and direct play or transcode), `streams`, `bandwidth`, `newMovies`, `newEpisodes`, `movies`, `shows`. `server` picks a server by name | None to set: the `playing` card shows a code to enter at plex.tv/link, and the tablet keeps the token |
 | `radar` | `map`: RainViewer's last two hours of rain over Esri's dark map, centred on `lat`/`lon`; `zoom` (11) and `scale` (1.5) set how close and how large | None |
+| `radarr` | `upcoming` (cinema, digital and physical releases of the next `days`), `queue`, `recent`, `health`, `missing`, `disk`, as for `sonarr` | Same as `sonarr` |
+| `sonarr` | `upcoming` (episodes of the next `days`), `queue` (downloads, a season pack as one, with progress and import problems), `recent` (imports), `health` (warnings and errors), `missing` (aired, not downloaded), `disk` (free space of the fullest root folder) | API key (Settings → General). Behind an auth proxy such as authentik, `proxyUser` and `proxyPassword` go out as Basic auth: an authentik service account and its app password, with *Intercept header authentication* on in the proxy provider. If the application has policy bindings, bind the service account too |
 | `twitch` | `chat` of `channel`, read anonymously. With `clientId`: `stream` (preview, title, viewers over time), `live`, `viewers`, `followers`, `subs` and `events` (follows, subs, gifts, bits, raids) | None for the chat. For the rest, the `clientId` of a Public app from [dev.twitch.tv](https://dev.twitch.tv/console/apps): the `stream` card then shows a code to enter at twitch.tv/activate, signed in as the channel. The tablet keeps and renews the tokens |
 
 ```bash
@@ -157,12 +165,18 @@ curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
 }'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
   "url": "https://grafana.example.com", "token": "<token>",
-  "charts": [{"id": "cpu", "panel": "https://grafana.example.com/d/<uid>/<slug>?viewPanel=2", "range": "6h"}]
+  "charts": [
+    {"id": "cpu", "panel": "https://grafana.example.com/d/<uid>/<slug>?viewPanel=2", "range": "6h"},
+    {"id": "pods", "datasource": "<uid>", "shape": "stat", "label": "pods not running", "sql": "SELECT count() AS value FROM ..."}
+  ]
 }'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/signoz -d '{"url": "https://signoz.example.com", "token": "<api key>"}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/github -d '{"token": "<token>", "repos": ["you/api", "you/web"]}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/moonraker -d '{"url": "http://fluidd.local"}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/plex -d '{}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/radar -d '{"lat": 48.8566, "lon": 2.3522}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/radarr -d '{"url": "https://radarr.example.com", "apiKey": "<api key>"}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/sonarr -d '{"url": "https://sonarr.example.com", "apiKey": "<api key>"}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/twitch -d '{"channel": "yourchannel", "clientId": "<client id>"}'
 ```
 

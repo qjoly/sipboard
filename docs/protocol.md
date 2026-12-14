@@ -38,7 +38,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | Shape | Drawn as |
 |---|---|
 | Array of objects, or `{"items": [...], "empty"}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it; `color` (`#RRGGBB`) replaces the status colour. A row with `more` opens a sheet when tapped (below). At the bottom of a page column, the rows that do not fit are left out, so a source can send more than a card holds. `empty` is shown when there is no row |
-| Number, or `{"value", "unit", "label"}` | Big stat |
+| Number, or `{"value", "unit", "label", "status"}` | Big stat, coloured by `status` when it is one of the words below |
 | `{"value", "label", "items": [...]}` | Stat above a list |
 | `{"series": [{"name", "points": [[epochMs, value], ...]}], "unit", "label"}` | Line chart; `unit` is `%`, `bytes` or any text |
 | `{"switch", "label", "summary", "tap", "parts": [{"id", "label", "switch", "tap"}]}` | Switch tile; each part is a chip of its own |
@@ -69,8 +69,9 @@ updates and closes when the item goes away or after a minute untouched. Rotation
 
 A block holds `text` or `items` (drawn as a list). Every field is optional.
 
-A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` or `pending` amber; `error`,
-`down`, `failing` or `critical` red. In a narrow column the status moves under the title.
+A `status` of `working`, `up`, `ok`, `passing`, `downloading` or `playing` is green; `waiting`, `warning`, `pending`,
+`queued`, `missing`, `buffering`, `late`, `outofsync` or `restarted` amber; `error`, `down`, `failing`, `critical`,
+`blocked`, `degraded` or `crashloop` red. In a narrow column the status moves under the title.
 
 ## Pages
 
@@ -81,8 +82,8 @@ A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` 
 ```
 
 `span` is optional: `"tile"` sums the value up in a small tile in the row under the columns (a number, or one dot per
-list item with a count by status); `"full"` takes a whole row. `column` (from 1) pins a widget to a column; the others
-go to the shortest one.
+list item with a count by status, or the list's `empty` text); `"full"` takes a whole row. `column` (from 1) pins a widget to a column; the others
+go to the shortest one. Charts stacked in a column share its height.
 
 `focusWhen` brings the page forward while that value is on (`true`, a non-zero number, `"on"` or `"live"`); rotation
 then comes back to it instead of moving on. A Twitch page with `{"source": "twitch", "key": "live"}` shows up when the
