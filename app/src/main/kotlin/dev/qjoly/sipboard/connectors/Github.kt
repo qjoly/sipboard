@@ -24,11 +24,15 @@ import java.util.concurrent.TimeUnit
 
 /**
  * [reviews] and [pulls] are GitHub search queries. [repos] (`owner/name`) get their default branch's CI;
- * empty means your most recently pushed repositories.
+ * empty means your most recently pushed repositories. [notificationsToken] is a classic token with the
+ * `notifications` scope: fine-grained tokens cannot read notifications. [notificationsIgnore] drops the
+ * notifications of these repositories: `owner/name`, a bare name, or `owner/` for all of an owner's.
  */
 @Serializable
 data class GithubConfig(
     val token: String,
+    val notificationsToken: String? = null,
+    val notificationsIgnore: List<String> = emptyList(),
     val url: String = "https://api.github.com/graphql",
     val repos: List<String> = emptyList(),
     val max: Int = 5,
@@ -42,12 +46,16 @@ private const val TAG = "Github"
 // PRs read per search: more than shown, so that unreadable ones still leave enough to count and list.
 private const val SEARCH = 30
 
-/** Publishes `reviews`, `pulls` and `ci`, read in one GraphQL query. */
+/**
+ * Publishes `reviews`, `pulls` and `ci`, read in one GraphQL query, and from the REST API `notifications` (unread)
+ * and `mentions` (those that mention or assign you).
+ */
 class Github(private val config: GithubConfig, http: OkHttpClient) : Connector {
     private val http = http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
     private val exec = Executors.newSingleThreadScheduledExecutor()
     private val max = config.max.coerceIn(1, 20)
     @Volatile private var healthy = false
+    private var inbox: Pair<String, String>? = null // Last-Modified and body of the last notifications read
 
     override fun start() {
         PanelState.declare(SourceInfo(SOURCE_ID, "GitHub", "github"))
@@ -117,6 +125,77 @@ class Github(private val config: GithubConfig, http: OkHttpClient) : Connector {
             setHealthy(false)
             status("Cannot read GitHub: ${e.message ?: e.javaClass.simpleName}")
         }
+        notifications()
+    }
+
+    private fun notifications() {
+        val token = config.notificationsToken ?: return
+        try {
+            val request = Request.Builder()
+                .url("${config.url.removeSuffix("/graphql")}/notifications?per_page=50")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/vnd.github+json")
+                // GitHub answers 304 when nothing changed, and that does not count against the rate limit.
+                .apply { inbox?.let { header("If-Modified-Since", it.first) } }
+                .build()
+            val text = http.newCall(request).execute().use { res ->
+                when {
+                    res.code == 304 -> inbox?.second
+                    res.code == 401 || res.code == 403 -> {
+                        PanelState.setState(SOURCE_ID, "notifications", JsonPrimitive("notificationsToken must be a classic token with the notifications scope"))
+                        return
+                    }
+                    !res.isSuccessful -> throw IOException("HTTP ${res.code}")
+                    else -> res.body.string().also { body -> res.header("Last-Modified")?.let { inbox = it to body } }
+                }
+            } ?: return
+            val threads = PanelJson.parseToJsonElement(text) as JsonArray
+            val kept = threads.mapNotNull { it as? JsonObject }.filterNot { ignored(it.obj("repository")?.str("full_name")) }
+            PanelState.setState(SOURCE_ID, "notifications", notificationsJson(kept, full = threads.size >= 50))
+            val direct = kept.filter { it.str("reason") in DIRECT }
+            PanelState.setState(SOURCE_ID, "mentions", buildJsonObject {
+                put("value", direct.size)
+                put("label", if (direct.isEmpty()) "Nothing for you" else "Mentioning you")
+                put("items", JsonArray(direct.take(max).map(::notificationItem)))
+            })
+        } catch (e: Exception) {
+            Log.w(TAG, "Notifications refresh failed", e)
+        }
+    }
+
+    private fun ignored(repo: String?): Boolean {
+        repo ?: return false
+        return config.notificationsIgnore.any { p ->
+            when {
+                p.endsWith("/") || p.endsWith("/*") -> repo.startsWith(p.trimEnd('*'), ignoreCase = true)
+                '/' in p -> repo.equals(p, ignoreCase = true)
+                else -> repo.substringAfter('/').equals(p, ignoreCase = true)
+            }
+        }
+    }
+
+    /** [full]: the page of 50 read was full, so the count is a floor. */
+    private fun notificationsJson(kept: List<JsonObject>, full: Boolean) = buildJsonObject {
+        if (full) put("value", "${kept.size}+") else put("value", kept.size)
+        put("label", if (kept.isEmpty()) "Inbox zero" else "Unread notifications")
+        put("items", JsonArray(kept.take(max).map(::notificationItem)))
+    }
+
+    private fun notificationItem(n: JsonObject) = buildJsonObject {
+        val reason = n.str("reason")
+        val subject = n.obj("subject")
+        val kind = when (subject?.str("type")) {
+            "PullRequest" -> "PR"
+            "CheckSuite" -> "CI"
+            null -> null
+            else -> subject.str("type")
+        }
+        put("id", n.str("id"))
+        put("title", subject?.str("title") ?: "Notification")
+        put("subtitle", listOfNotNull(n.obj("repository")?.str("full_name"), kind).joinToString(" · "))
+        n.str("updated_at")?.let(::ago)?.let { put("detail", it) }
+        put("status", REASONS[reason] ?: reason ?: "")
+        if (reason in ASKS_YOU) put("needsYou", true)
     }
 
     private fun reviewsJson(search: JsonObject) = buildJsonObject {
@@ -217,6 +296,14 @@ class Github(private val config: GithubConfig, http: OkHttpClient) : Connector {
 
     companion object {
         const val SOURCE_ID = "github"
+        private val REASONS = mapOf(
+            "review_requested" to "Review", "mention" to "Mention", "team_mention" to "Team mention", "assign" to "Assigned",
+            "author" to "Yours", "comment" to "Comment", "ci_activity" to "CI", "state_change" to "State", "subscribed" to "Watching",
+            "manual" to "Subscribed", "security_alert" to "Security", "invitation" to "Invite", "approval_requested" to "Approval",
+        )
+        // Review requests are left unflagged: they are most of a busy inbox, and `reviews` already lists them.
+        private val ASKS_YOU = setOf("mention", "assign", "approval_requested", "security_alert")
+        private val DIRECT = setOf("mention", "assign")
     }
 }
 

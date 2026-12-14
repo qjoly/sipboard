@@ -22,23 +22,25 @@ await http('PUT', '/v1/pages', [
     id: 'demo-today', title: 'Today', columns: 3, widgets: [
       { source: 'home', key: 'agenda', title: 'Agenda' },
       { source: 'home', key: 'weather', title: 'Weather' },
+      { source: 'home', key: 'radar' },
       { source: 'home', key: 'music' },
       { source: 'home', key: 'living' },
-      { source: 'workshop', key: 'print', title: 'Printer' },
     ],
   },
   {
     id: 'demo-code', title: 'Code', columns: 2, widgets: [
+      { source: 'code', key: 'notifications', title: 'Notifications' },
       { source: 'agents', key: 'sessions', title: 'Agents' },
-      { source: 'code', key: 'reviews', title: 'Pull requests' },
-      { source: 'code', key: 'ci', title: 'CI' },
+      { source: 'code', key: 'reviews', title: 'To review', span: 'tile' },
+      { source: 'code', key: 'mentions', title: 'Mentions', span: 'tile' },
     ],
   },
   {
-    id: 'demo-infra', title: 'Infra', columns: 2, widgets: [
+    id: 'demo-infra', title: 'Infra', columns: 3, widgets: [
       { source: 'infra', key: 'cpu', title: 'CPU' },
       { source: 'infra', key: 'memory', title: 'Memory' },
       { source: 'infra', key: 'alerts', title: 'Alerts' },
+      { source: 'workshop', key: 'print', title: 'Printer' },
     ],
   },
 ])
@@ -249,6 +251,24 @@ home.state('weather', {
     })),
 })
 
+// ── Radar: RainViewer's real frames over a city that is nobody's home here.
+const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas'
+const pushRadar = async () => {
+  const maps = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json()
+  home.state('radar', {
+    label: 'Radar',
+    map: {
+      lat: 52.37, lon: 4.9, zoom: 9, scale: 1.5,
+      tiles: `${esri}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`,
+      labels: `${esri}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`,
+      overlayMaxZoom: 7, faint: '#A8D4F0',
+      overlay: maps.radar.past.map((f) => ({ t: f.time * 1000, tiles: `${maps.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png` })),
+      attribution: 'Esri, HERE, Garmin, © OpenStreetMap · RainViewer',
+    },
+  })
+}
+await pushRadar().catch(() => {})
+
 // ── Infra: plain HTTP, the way a script on a server would push.
 const post = (key, value) => http('POST', `/v1/sources/infra/state/${key}?name=Infra&kind=homelab`, value)
 const now = Date.now()
@@ -275,6 +295,20 @@ await code('reviews', {
   value: 2, label: 'Waiting for your review', items: [
     { id: 'web#412', title: 'Add dark mode to the settings page', subtitle: 'web #412 · maya', detail: '12 min ago', status: 'Passing' },
     { id: 'api#127', title: 'Bump the Postgres driver to 42.8', subtitle: 'api #127 · renovate', detail: '3 h ago', status: 'Failing' },
+  ],
+})
+await code('notifications', {
+  value: 5, label: 'Unread notifications', items: [
+    { id: 'n1', title: 'Can we ship the export before Friday?', subtitle: 'acme/web · Issue', detail: '8 min ago', status: 'Mention', needsYou: true },
+    { id: 'n2', title: 'Add dark mode to the settings page', subtitle: 'acme/web · PR', detail: '12 min ago', status: 'Review' },
+    { id: 'n3', title: 'Release notes for v2.3', subtitle: 'acme/docs · CI', detail: '2 h ago', status: 'CI' },
+    { id: 'n4', title: 'Postgres 18 on staging', subtitle: 'acme/infra · PR', detail: '6 h ago', status: 'Comment' },
+    { id: 'n5', title: 'v2.2.1', subtitle: 'acme/api · Release', detail: 'yesterday', status: 'Watching' },
+  ],
+})
+await code('mentions', {
+  value: 1, label: 'Mentioning you', items: [
+    { id: 'n1', title: 'Can we ship the export before Friday?', subtitle: 'acme/web · Issue', detail: '8 min ago', status: 'Mention', needsYou: true },
   ],
 })
 const repos = [

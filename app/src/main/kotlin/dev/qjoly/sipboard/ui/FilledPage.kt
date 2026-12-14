@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,7 +57,8 @@ private val heightsByPage = mutableMapOf<String, SnapshotStateMap<Int, Int>>()
 
 /**
  * Columns that reach the bottom of the screen. Each card goes to the shortest column, as in a staggered
- * grid; then in each column a chart grows its plot, or else the last card that is not a bare tile stretches.
+ * grid; then in each column a chart or a map grows its plot, or else the last card that is not a bare tile stretches.
+ * Widgets with `span: "tile"` sit in one row of small tiles under the columns.
  */
 @Composable
 fun FilledPage(page: Page, sources: Map<String, Source>) {
@@ -72,39 +74,49 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
     }
     val gap = with(LocalDensity.current) { GAP.roundToPx() }
     val values = page.widgets.map { sources[it.source]?.state?.get(it.key) }
+    val tiles = page.widgets.indices.filter { page.widgets[it].span == "tile" }
+    val cards = page.widgets.indices - tiles.toSet()
     // No bottom padding: the bottom bar has its own.
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp)) {
-        val available = constraints.maxHeight
-        val measured = page.widgets.indices.all { it in natural }
+        val tileRow = if (tiles.isEmpty()) 0 else with(LocalDensity.current) { (TILE_HEIGHT + GAP).roundToPx() }
+        val available = constraints.maxHeight - tileRow
+        val measured = cards.all { it in natural }
         val totals = IntArray(columns)
-        val columnOf = page.widgets.indices.map { i ->
+        val columnOf = cards.associateWith { i ->
             totals.indices.minBy { totals[it] }.also { totals[it] += (natural[i] ?: 0) + gap }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
-            repeat(columns) { c ->
-                val mine = page.widgets.indices.filter { columnOf[it] == c }
-                val stretched = mine.firstOrNull { isChart(values[it]) } ?: mine.lastOrNull { values[it] != null && !isBare(values[it]) }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(GAP),
-                ) {
-                    mine.forEach { i ->
-                        key(i) {
-                            val extra = if (measured && i == stretched) available - totals[c] + gap else 0
-                            PageWidget(
-                                page.widgets[i], sources, values[i], natural[i] ?: 0, extra,
-                                onDrawn = { drawn[i] = it; report(i) },
-                                onHidden = { if (hidden[i] != it) { hidden[i] = it; report(i) } },
-                            )
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                repeat(columns) { c ->
+                    val mine = cards.filter { columnOf[it] == c }
+                    val stretched = mine.firstOrNull { isChart(values[it]) } ?: mine.lastOrNull { values[it] != null && !isBare(values[it]) }
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(GAP),
+                    ) {
+                        mine.forEach { i ->
+                            key(i) {
+                                val extra = if (measured && i == stretched) available - totals[c] + gap else 0
+                                PageWidget(
+                                    page.widgets[i], sources, values[i], natural[i] ?: 0, extra,
+                                    onDrawn = { drawn[i] = it; report(i) },
+                                    onHidden = { if (hidden[i] != it) { hidden[i] = it; report(i) } },
+                                )
+                            }
                         }
                     }
+                }
+            }
+            if (tiles.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().height(TILE_HEIGHT), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                    tiles.forEach { i -> key(i) { PageTile(page.widgets[i], values[i], Modifier.weight(1f)) } }
                 }
             }
         }
     }
 }
 
-private fun isChart(value: JsonElement?) = (value as? JsonObject)?.get("series") is JsonArray
+private fun isChart(value: JsonElement?) = (value as? JsonObject)?.let { it["series"] is JsonArray || it["map"] is JsonObject } == true
 
 /** [extra] is the height the column has left for this card, negative when it overflows. */
 @Composable

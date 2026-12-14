@@ -24,12 +24,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a light switch, a music player, a 3D print), a Code page (agents, one opened to its detail sheet, pull requests, CI) and an Infra page (live charts, alerts)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a rain radar map, a light switch, a music player), a Code page (notifications, agents with one opened to its detail sheet, tiles for reviews and mentions) and an Infra page (live charts, alerts, a 3D print)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
 with `curl`, a service over WebSocket, or the connectors built in for Home Assistant, Grafana, SigNoz,
-GitHub and Klipper printers.
+GitHub, Klipper printers and the rain radar.
 Values are drawn from the shape of their JSON, so a new source needs no change to the app.
 
 ## Features
@@ -41,12 +41,13 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 - **Home Assistant.** Entities, weather with a 5-day forecast, light groups switched with one tap, media
   players (Spotify, Cast…) with play, pause, next and previous, and your calendars with a countdown to the
   next event.
-- **Pull requests and CI.** What waits for your review, your own PRs with their checks, and the default
-  branch of your repositories, from GitHub.
+- **Pull requests, CI and notifications.** What waits for your review, your own PRs with their checks, the default
+  branch of your repositories and your unread notifications, from GitHub.
 - **3D printing.** The print under way on a Klipper printer (Fluidd, Mainsail): its thumbnail, progress,
   time left and temperatures.
 - **Native charts.** Grafana panels drawn by the app, crisp at any size; long press and drag to read a value.
 - **Alerts.** SigNoz alerts that are firing, by cluster and severity.
+- **Rain radar.** A small dark map centred on your home, with the last two hours of rain looping over it.
 - **Pages that rotate.** Compose pages from any source, swipe between them or let them turn; a touch pauses
   the rotation.
 - **Night mode.** Full brightness by day; the screen goes off at night while a Home Assistant light is off,
@@ -55,9 +56,9 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
 
 <table>
   <tr>
-    <td><img src="assets/today.png" alt="Today page: agenda, weather, a light switch, a music player and a 3D print"></td>
-    <td><img src="assets/code.png" alt="Code page: agents, pull requests to review and CI"></td>
-    <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert"></td>
+    <td><img src="assets/today.png" alt="Today page: agenda, weather, a rain radar map, a light switch and a music player"></td>
+    <td><img src="assets/code.png" alt="Code page: GitHub notifications, agents, and tiles for reviews and mentions"></td>
+    <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert and a 3D print"></td>
   </tr>
 </table>
 
@@ -101,7 +102,9 @@ mise run demo
 ### Pages
 
 A page places values from any source in columns that reach the bottom of the screen: a chart grows,
-a list shows as many rows as fit, or else the last card stretches. `"span": "full"` takes a whole row and keeps cards at their own height.
+a list shows as many rows as fit, or else the last card stretches. `"span": "tile"` puts a widget in a row of
+small tiles under the columns: a number, or one dot per list item with a count by status. `"span": "full"` takes a
+whole row and keeps cards at their own height.
 Pages come first, then one page per source (`"sourcePages": false` hides those).
 
 ```bash
@@ -134,8 +137,9 @@ tablet and never sent back (`GET` returns the config without it, `PATCH` changes
 | `homeassistant` | Entities labelled `panel`, `weather`, one switch per `toggles` group, buttons per `actions` group, a player per `media` entry, events per `agenda` entry | Long-lived access token |
 | `grafana` | One chart per `charts` entry: a panel link, or a raw `expr` on a datasource | Service account, Viewer role |
 | `signoz` | `alerts`: firing, unsilenced alerts with their cluster | API key, Viewer role |
-| `github` | `reviews` (waiting for your review), `pulls` (yours, with CI), `ci` (default branch of `repos`, or your latest pushed) | Fine-grained token, read-only: contents, pull requests, commit statuses; it sees one owner's repositories |
+| `github` | `reviews` (waiting for your review), `pulls` (yours, with CI), `ci` (default branch of `repos`, or your latest pushed), `notifications` (unread, with `notificationsToken`; `notificationsIgnore` drops repositories), `mentions` (those that mention or assign you) | Fine-grained token, read-only: contents, pull requests, commit statuses; it sees one owner's repositories. Notifications need a classic token with the `notifications` scope as `notificationsToken` |
 | `moonraker` | `print`: state, file, thumbnail, progress, time left, temperatures. `url` is Moonraker's, or Fluidd's / Mainsail's | `apiKey` only if Moonraker asks for one |
+| `radar` | `map`: RainViewer's last two hours of rain over Esri's dark map, centred on `lat`/`lon`; `zoom` (11) and `scale` (1.5) set how close and how large | None |
 
 ```bash
 curl -X PUT http://192.0.2.10:4124/v1/connectors/homeassistant -d '{
@@ -151,6 +155,7 @@ curl -X PUT http://192.0.2.10:4124/v1/connectors/grafana -d '{
 curl -X PUT http://192.0.2.10:4124/v1/connectors/signoz -d '{"url": "https://signoz.example.com", "token": "<api key>"}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/github -d '{"token": "<token>", "repos": ["you/api", "you/web"]}'
 curl -X PUT http://192.0.2.10:4124/v1/connectors/moonraker -d '{"url": "http://fluidd.local"}'
+curl -X PUT http://192.0.2.10:4124/v1/connectors/radar -d '{"lat": 48.8566, "lon": 2.3522}'
 ```
 
 ### hooked

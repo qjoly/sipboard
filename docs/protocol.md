@@ -47,6 +47,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | `{"agenda": [{"title", "start", "end", "allDay", "calendar", "location"}], "calendars": [...], "max"}` | Agenda by day; the event under way or starting within 4 hours is called out with a countdown. Times are epoch ms; each calendar takes a colour in the order of `calendars`; `max` rows (default 5) |
 | `{"print": {"state", "label", "file", "thumbnail", "progress", "elapsed", "left", "layer", "layers", "message", "temps": [{"name", "value", "target"}]}}` | 3D print: thumbnail, progress (0 to 1), time left and when it ends, temperatures. `state` is Klipper's (`printing`, `paused`, `complete`, `error`…); times in seconds |
 | `{"condition", "temperature", "unit", "humidity", "wind", "forecast": [{"t", "day", "condition", "high", "low"}]}` | Weather; `day` overrides the day name |
+| `{"map": {"lat", "lon", "zoom", "tiles", "labels", "tileSize", "scale", "overlay": [{"t", "tiles"}], "overlayMaxZoom", "faint", "attribution"}, "label"}` | Map centred on a point, marked. `tiles`, `labels` and each overlay frame are `{z}/{x}/{y}` tile URLs drawn at `scale` times `tileSize` px (256); the overlay frames loop (`t` in epoch ms), stretched from `overlayMaxZoom`, under the labels. `faint` (`#RRGGBB`) recolours the overlay's translucent pixels. Grows like a chart at the bottom of a column |
 | String | Text |
 | Any other object | Key/value table |
 
@@ -76,6 +77,9 @@ A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` 
   {"source": "<source id>", "key": "<key>", "title": "<optional>", "span": "full"}
 ]}]
 ```
+
+`span` is optional: `"tile"` sums the value up in a small tile in the row under the columns (a number, or one dot per
+list item with a count by status); `"full"` takes a whole row.
 
 ## Settings
 

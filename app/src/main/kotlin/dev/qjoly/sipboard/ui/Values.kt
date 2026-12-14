@@ -61,6 +61,7 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
             value["media"] is JsonObject -> MediaTile(value, onTap)
             value["agenda"] is JsonArray -> AgendaView(value)
             value["print"] is JsonObject -> PrintView(value)
+            value["map"] is JsonObject -> MapView(value)
             value["series"] is JsonArray || value["error"] != null -> ChartView(parseChart(value))
             value["switch"] is JsonPrimitive -> ToggleTile(value, onTap)
             value["buttons"] is JsonArray -> Buttons(value, onTap)
