@@ -57,8 +57,8 @@ private val heightsByPage = mutableMapOf<String, SnapshotStateMap<Int, Int>>()
 
 /**
  * Columns that reach the bottom of the screen. Each card goes to the shortest column, as in a staggered
- * grid; then in each column a chart or a map grows its plot, or else the last card that is not a bare tile stretches.
- * Widgets with `span: "tile"` sit in one row of small tiles under the columns.
+ * grid, unless pinned with `column`; then in each column a chart, a map or a stream grows its plot, or else the last card
+ * that is not a bare tile stretches. Widgets with `span: "tile"` sit in one row of small tiles under the columns.
  */
 @Composable
 fun FilledPage(page: Page, sources: Map<String, Source>) {
@@ -83,7 +83,8 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
         val measured = cards.all { it in natural }
         val totals = IntArray(columns)
         val columnOf = cards.associateWith { i ->
-            totals.indices.minBy { totals[it] }.also { totals[it] += (natural[i] ?: 0) + gap }
+            val pinned = page.widgets[i].column?.minus(1)?.coerceIn(0, columns - 1)
+            (pinned ?: totals.indices.minBy { totals[it] }).also { totals[it] += (natural[i] ?: 0) + gap }
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GAP)) {
@@ -116,7 +117,8 @@ fun FilledPage(page: Page, sources: Map<String, Source>) {
     }
 }
 
-private fun isChart(value: JsonElement?) = (value as? JsonObject)?.let { it["series"] is JsonArray || it["map"] is JsonObject } == true
+private fun isChart(value: JsonElement?) =
+    (value as? JsonObject)?.let { it["series"] is JsonArray || it["map"] is JsonObject || it["broadcast"] is JsonObject } == true
 
 /** [extra] is the height the column has left for this card, negative when it overflows. */
 @Composable
@@ -132,7 +134,7 @@ private fun PageWidget(
     val fit = Fit(with(density) { plot.toDp() }, onHidden)
     CompositionLocalProvider(LocalValueRef provides ValueRef(widget.source, widget.key), LocalFit provides fit) {
         if (value != null && isBare(value)) {
-            Box(Modifier.onSizeChanged { onDrawn(it.height) }) { ValueView(value, onTap) }
+            Box(Modifier.onSizeChanged { onDrawn(it.height - if (fit.chart) plot else 0) }) { ValueView(value, onTap) }
             return@CompositionLocalProvider
         }
         val title = widget.title ?: widget.key.takeIf { (value as? JsonObject)?.get("label") == null }

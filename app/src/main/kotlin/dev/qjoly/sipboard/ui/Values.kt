@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import java.util.Locale
 
 // Renders any pushed JSON by its shape, so a new source needs no app change.
 
@@ -47,7 +48,8 @@ private fun JsonObject.flag(vararg keys: String) = keys.any { (this[it] as? Json
 private val JsonPrimitive.isNumber get() = !isString && doubleOrNull != null
 
 /** Values that draw their own tile instead of sitting in a titled card. */
-fun isBare(value: JsonElement?) = (value as? JsonObject)?.let { it["switch"] is JsonPrimitive || it["media"] is JsonObject } == true
+fun isBare(value: JsonElement?) =
+    (value as? JsonObject)?.let { it["switch"] is JsonPrimitive || it["media"] is JsonObject || it["broadcast"] is JsonObject } == true
 
 @Composable
 fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
@@ -59,6 +61,8 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
         }
         is JsonObject -> when {
             value["media"] is JsonObject -> MediaTile(value, onTap)
+            value["broadcast"] is JsonObject -> BroadcastCard(value)
+            value["chat"] is JsonArray -> ChatView(value)
             value["agenda"] is JsonArray -> AgendaView(value)
             value["print"] is JsonObject -> PrintView(value)
             value["map"] is JsonObject -> MapView(value)
@@ -70,7 +74,14 @@ fun ValueView(value: JsonElement, onTap: ((JsonObject) -> Unit)? = null) {
                 Stat(value.text("value")!!, value.text("unit"), value.text("label"))
                 ValueView(value["items"]!!, onTap)
             }
-            value["items"] is JsonArray -> ValueView(value["items"]!!, onTap)
+            value["items"] is JsonArray -> {
+                val empty = value.text("empty")
+                if (empty != null && (value["items"] as JsonArray).isEmpty()) {
+                    Text(empty, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    ValueView(value["items"]!!, onTap)
+                }
+            }
             value["value"] is JsonPrimitive -> Stat(value.text("value")!!, value.text("unit"), value.text("label"))
             else -> KeyValues(value)
         }
@@ -137,8 +148,8 @@ private class RowAction(val opens: Boolean, val run: () -> Unit)
 private fun ItemRow(item: JsonObject, compact: Boolean, action: RowAction?) {
     val status = item.text("status", "state")
     val alert = item.flag("needsYou", "alert", "highlight")
-    // A flagged row turns amber, unless its status already says it failed.
-    val color = statusColor(status).let { if (alert && it != Palette.danger) Palette.warning else it }
+    // A flagged row turns amber, unless its status already says it failed; `color` names the row's own.
+    val color = hexColor(item.text("color")) ?: statusColor(status).let { if (alert && it != Palette.danger) Palette.warning else it }
     Row(
         Modifier
             .fillMaxWidth()
@@ -183,7 +194,11 @@ private fun Stat(value: String, unit: String?, label: String?) {
     Column {
         if (label != null) Text(label, color = Palette.muted, style = MaterialTheme.typography.labelMedium)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, color = Palette.fg, fontSize = 40.sp, fontWeight = FontWeight.SemiBold, fontFamily = Inter)
+            val shown = grouped(value)
+            Text(
+                shown, color = Palette.fg, fontSize = if (shown.length > 7) 30.sp else 40.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = Inter, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (unit != null) {
                 Spacer(Modifier.size(4.dp))
                 Text(unit, color = Palette.muted, fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
@@ -214,6 +229,14 @@ fun statusColor(status: String?): Color = when (status?.lowercase()) {
     "background" -> Palette.background
     else -> Palette.idle
 }
+
+/** Whole numbers from 10,000 up get thousands separators. */
+fun grouped(value: String): String =
+    value.toLongOrNull()?.takeIf { it >= 10_000 || it <= -10_000 }?.let { String.format(Locale.US, "%,d", it) } ?: value
+
+/** `#RRGGBB`, or null. */
+fun hexColor(hex: String?): Color? =
+    hex?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
 
 @Composable
 fun Dot(color: Color) = Box(Modifier.size(10.dp).background(color, CircleShape))

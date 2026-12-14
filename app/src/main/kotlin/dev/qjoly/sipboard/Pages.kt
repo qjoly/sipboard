@@ -7,12 +7,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-/** One value of one source on a page; `span: "full"` takes the whole row. */
+/** One value of one source on a page; `span: "full"` takes the whole row, `"tile"` a small tile; `column` (from 1) pins it. */
 @Serializable
-data class Widget(val source: String, val key: String, val title: String? = null, val span: String? = null)
+data class Widget(val source: String, val key: String, val title: String? = null, val span: String? = null, val column: Int? = null)
+
+/** The value that brings a page forward while it is on: `true`, a non-zero number, or "on". */
+@Serializable
+data class Focus(val source: String, val key: String)
 
 @Serializable
-data class Page(val id: String, val title: String, val columns: Int = 2, val widgets: List<Widget> = emptyList())
+data class Page(
+    val id: String,
+    val title: String,
+    val columns: Int = 2,
+    val widgets: List<Widget> = emptyList(),
+    val focusWhen: Focus? = null,
+)
 
 /** Pages composed from several sources, set over HTTP (`/v1/pages`) and kept across restarts. */
 object PanelPages {

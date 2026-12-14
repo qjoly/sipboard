@@ -51,7 +51,12 @@ import dev.qjoly.sipboard.PanelSettings
 import dev.qjoly.sipboard.PanelState
 import dev.qjoly.sipboard.Source
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 // Pages wrap around over a virtual range that rotation can't exhaust; 1000 loops ran out after ~8 h.
 private const val VIRTUAL_PAGES = Int.MAX_VALUE
@@ -111,10 +116,21 @@ fun PanelScreen() {
             val pager = rememberPagerState(initialPage = VIRTUAL_PAGES / 2 / pages.size * pages.size) { VIRTUAL_PAGES }
             val index = pager.currentPage % pages.size
             val reading = Sheet.open != null
-            LaunchedEffect(pager, settings.rotate, settings.rotateSeconds, pages.size, lastTouch, pager.settledPage, reading) {
+            // A page whose `focusWhen` value is on comes forward, and rotation brings it back instead of moving on.
+            val focus = pages.indexOfFirst { s ->
+                s is Screen.Composed && s.page.focusWhen?.let { f -> isOn(sources[f.source]?.state?.get(f.key)) } == true
+            }
+            LaunchedEffect(pager, focus) {
+                if (focus >= 0 && pager.currentPage % pages.size != focus) {
+                    pager.animateScrollToPage(ahead(pager.currentPage, focus, pages.size), animationSpec = tween(700))
+                }
+            }
+            LaunchedEffect(pager, settings.rotate, settings.rotateSeconds, pages.size, lastTouch, pager.settledPage, reading, focus) {
                 if (!settings.rotate || pages.size < 2 || reading) return@LaunchedEffect
+                if (focus >= 0 && pager.settledPage % pages.size == focus) return@LaunchedEffect
                 delay(settings.rotateSeconds * 1000L)
-                pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(700))
+                val next = if (focus >= 0) ahead(pager.currentPage, focus, pages.size) else pager.currentPage + 1
+                pager.animateScrollToPage(next, animationSpec = tween(700))
             }
             HorizontalPager(
                 state = pager,
@@ -300,6 +316,20 @@ private fun Field(label: String, value: String) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
+}
+
+/** The next virtual page that shows page [target]. */
+private fun ahead(current: Int, target: Int, size: Int): Int {
+    val base = current - current % size + target
+    return if (base > current) base else base + size
+}
+
+private fun isOn(value: JsonElement?): Boolean {
+    val p = value as? JsonPrimitive ?: return false
+    if (p is JsonNull) return false
+    p.booleanOrNull?.let { return it }
+    p.doubleOrNull?.let { return it != 0.0 }
+    return p.content.lowercase() in setOf("on", "true", "yes", "live")
 }
 
 private fun ago(at: Long, now: Long): String {

@@ -42,6 +42,7 @@ object Connectors {
         "github" to Kind(GithubConfig.serializer(), Github.SOURCE_ID, { it.url }, setOf("token", "notificationsToken")) { c, h -> Github(c, h) },
         "moonraker" to Kind(MoonrakerConfig.serializer(), Moonraker.SOURCE_ID, { it.url }, setOf("apiKey")) { c, h -> Moonraker(c, h) },
         "radar" to Kind(RadarConfig.serializer(), Radar.SOURCE_ID, { it.url }, emptySet()) { c, h -> Radar(c, h) },
+        "twitch" to Kind(TwitchConfig.serializer(), Twitch.SOURCE_ID, { it.url }, setOf("accessToken", "refreshToken")) { c, h -> Twitch(c, h) },
     )
 
     private lateinit var prefs: SharedPreferences
@@ -88,6 +89,16 @@ object Connectors {
         val changes = runCatching { PanelJson.parseToJsonElement(body).jsonObject }.getOrNull() ?: return "Expected a JSON object"
         val merged = PanelJson.parseToJsonElement(kind.encode(saved)).jsonObject + changes
         return configure(name, JsonObject(merged).toString())
+    }
+
+    /** Saves fields a running connector changed itself, such as renewed tokens, without restarting it. */
+    @Synchronized
+    fun persist(name: String, owner: Connector, changes: JsonObject) {
+        if (running[name] !== owner) return
+        val kind = kinds[name] ?: return
+        val saved = load(name, kind) ?: return
+        val merged = JsonObject(PanelJson.parseToJsonElement(kind.encode(saved)).jsonObject + changes)
+        kind.decode(merged.toString())?.let { prefs.edit().putString(name, kind.encode(it)).apply() }
     }
 
     /** Reconnects with the saved config, e.g. after a setting changed what it watches. */

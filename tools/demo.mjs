@@ -1,6 +1,6 @@
-// Fills a panel with demo sources and two demo pages, then puts it back as it was on Ctrl+C.
+// Fills a panel with demo sources and demo pages, then puts it back as it was on Ctrl+C.
 // Usage: node tools/demo.mjs http://<tablet>:4124
-// Album covers and the print thumbnail are served on :4125 of this machine; `mise run demo` maps that port to the tablet.
+// Album covers, the print thumbnail and the stream's pictures are served on :4125 of this machine; `mise run demo` maps that port to the tablet.
 import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 
@@ -41,6 +41,16 @@ await http('PUT', '/v1/pages', [
       { source: 'infra', key: 'memory', title: 'Memory' },
       { source: 'infra', key: 'alerts', title: 'Alerts' },
       { source: 'workshop', key: 'print', title: 'Printer' },
+    ],
+  },
+  {
+    id: 'demo-live', title: 'Twitch', columns: 3, widgets: [
+      { source: 'stream', key: 'stream', column: 1 },
+      { source: 'stream', key: 'events', title: 'Events', column: 2 },
+      { source: 'stream', key: 'chat', title: 'Chat', column: 3 },
+      { source: 'stream', key: 'viewers', title: 'Viewers', span: 'tile' },
+      { source: 'stream', key: 'followers', title: 'Followers', span: 'tile' },
+      { source: 'stream', key: 'subs', title: 'Subs', span: 'tile' },
     ],
   },
 ])
@@ -176,12 +186,12 @@ const pushMusic = () => {
   })
 }
 
-// A square PNG; `pixel` returns RGBA.
-function png(size, pixel) {
+// A PNG, square unless `height` is given; `pixel` returns RGBA.
+function png(size, pixel, height = size) {
   const row = size * 4 + 1
-  const raw = Buffer.alloc(row * size)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) pixel(x, y).forEach((v, c) => (raw[y * row + 1 + x * 4 + c] = Math.min(255, v)))
+  const raw = Buffer.alloc(row * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < size; x++) pixel(x, y).forEach((v, c) => (raw[y * row + 1 + x * 4 + c] = Math.min(255, Math.max(0, v))))
   }
   const chunk = (type, data) => {
     const out = Buffer.alloc(12 + data.length)
@@ -193,7 +203,7 @@ function png(size, pixel) {
   }
   const header = Buffer.alloc(13)
   header.writeUInt32BE(size, 0)
-  header.writeUInt32BE(size, 4)
+  header.writeUInt32BE(height, 4)
   header[8] = 8 // bit depth
   header[9] = 6 // RGBA
   return Buffer.concat([
@@ -216,9 +226,49 @@ const vase = png(300, (x, y) => {
   const shade = 0.65 + 0.35 * Math.cos((dx / w) * 1.2) - (y % 6 < 1 ? 0.12 : 0)
   return [230 * shade, 120 * shade, 60 * shade, 255]
 })
+// A stream preview: an editor full of code and a webcam corner.
+const hash = (n) => ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1
+const preview = png(640, (x, y) => {
+  const inCam = x >= 424 && x < 624 && y >= 196 && y < 346
+  if (inCam) {
+    if (x < 427 || x > 620 || y < 199 || y > 342) return [145, 70, 255, 255]
+    const head = Math.hypot(x - 524, y - 252) < 30
+    const body = ((x - 524) / 74) ** 2 + ((y - 346) / 52) ** 2 < 1
+    const t = (y - 196) / 150
+    return head || body ? [26, 18, 40, 255] : [70 - 30 * t, 48 - 20 * t, 110 - 50 * t, 255]
+  }
+  if (y < 18) return [17, 17, 27, 255]
+  if (x < 84) return x > 12 && x < 70 && y % 22 > 12 && y % 22 < 17 && hash(Math.floor(y / 22)) > 0.3 ? [69, 71, 90, 255] : [24, 24, 37, 255]
+  const line = Math.floor((y - 26) / 15)
+  const yIn = (y - 26) % 15
+  const indent = Math.floor(hash(line + 1) * 4) * 22
+  const end = 110 + indent + 60 + hash(line + 7) * 300
+  if (line >= 0 && yIn > 3 && yIn < 10 && x > 104 + indent && x < end && hash(line + 3) > 0.12) {
+    const word = Math.floor((x - indent) / 46 + line)
+    const colors = [[203, 166, 247], [137, 180, 250], [166, 227, 161], [250, 179, 135], [205, 214, 244], [205, 214, 244]]
+    return (x - indent) % 46 > 40 ? [30, 30, 46, 255] : [...colors[Math.floor(hash(word) * colors.length)], 255]
+  }
+  return [30, 30, 46, 255]
+}, 360)
+const avatar = cover([[145, 70, 255], [40, 20, 90]], 160)
+// Emotes: a heart and a grin.
+const heart = png(56, (x, y) => {
+  const u = (x / 56) * 2.6 - 1.3
+  const v = 1.25 - (y / 56) * 2.6
+  const inside = (u * u + v * v - 1) ** 3 - u * u * v ** 3 <= 0
+  return inside ? [255, 77 + 60 * Math.max(0, v), 109, 255] : [0, 0, 0, 0]
+})
+const grin = png(56, (x, y) => {
+  const d = Math.hypot(x - 28, y - 28)
+  if (d > 25) return [0, 0, 0, 0]
+  const eye = Math.hypot(x - 19, y - 22) < 4 || Math.hypot(x - 37, y - 22) < 4
+  const smile = y > 30 && Math.abs(Math.hypot(x - 28, y - 26) - 13) < 2.5
+  return eye || smile ? [60, 40, 20, 255] : [255, 200 + (28 - y), 60, 255]
+})
+const pictures = { '/art/print.png': vase, '/art/stream.png': preview, '/art/avatar.png': avatar, '/art/heart.png': heart, '/art/grin.png': grin }
 const covers = tracks.map((t) => cover(t.colors))
 const art = createServer((req, res) => {
-  const image = req.url === '/art/print.png' ? vase : covers[Number(req.url.match(/^\/art\/(\d+)\.png$/)?.[1])]
+  const image = pictures[req.url] ?? covers[Number(req.url.match(/^\/art\/(\d+)\.png$/)?.[1])]
   if (!image) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': 'image/png' }).end(image)
 }).listen(Number(new URL(artBase).port || 80))
@@ -336,6 +386,81 @@ const pushPrint = () => http('POST', '/v1/sources/workshop/state/print?name=Prin
 })
 await pushPrint()
 
+// ── Twitch: a live stream with its chat and events, the way the twitch connector publishes them.
+const live = (key, value) => http('POST', `/v1/sources/stream/state/${key}?name=Twitch&kind=twitch`, value)
+const went = Date.now() - 83 * MIN
+const audience = Array.from({ length: 83 }, (_, i) => Math.round(60 + i * 2.4 + (i > 52 ? 48 : 0) + 14 * Math.sin(i / 4)))
+const pushStream = async () => {
+  const viewers = audience.at(-1)
+  await live('stream', {
+    broadcast: {
+      live: true, channel: 'Brewline', title: 'Building a desk dashboard in Kotlin · day 12',
+      category: 'Software and Game Development', since: went, viewers, peak: Math.max(...audience),
+      history: audience, image: `${artBase}/art/stream.png`, avatar: `${artBase}/art/avatar.png`,
+    },
+  })
+  await live('viewers', { value: viewers, label: `peak ${Math.max(...audience)}` })
+}
+const events = [
+  ['pixelpush', 'Subscribed · Tier 1', 'Sub', '#9887EF', 2],
+  ['Night Owl Dev', 'Raided with 48 viewers', 'Raid', '#E76624', 9],
+  ['kettle', 'Cheered 500 bits', 'Bits', '#338CED', 14],
+  ['lea_rs', 'Followed', 'Follow', '#00A888', 17],
+  ['mira_codes', 'Gifted 5 subs', 'Gift', '#9887EF', 25],
+  ['sam_k', 'Resubscribed · 14 months · still here for the coffee', 'Sub', '#9887EF', 31],
+  ['tobi', 'Followed', 'Follow', '#00A888', 40],
+  ['quietfox', 'Followed', 'Follow', '#00A888', 52],
+]
+await live('events', {
+  empty: 'No follows, subs or raids yet',
+  items: events.map(([title, subtitle, status, color, m]) => ({ title, subtitle, status, color, detail: `${m} min ago` })),
+})
+await live('followers', { value: 12480, label: '+38 today' })
+await live('subs', { value: 214, label: '251 points' })
+const emote = (text) => {
+  const found = []
+  for (const [name, image] of [['sipHeart', 'heart'], ['sipGrin', 'grin']]) {
+    for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) found.push({ from: i, to: i + name.length, image: `${artBase}/art/${image}.png` })
+  }
+  return found.length ? { emotes: found } : {}
+}
+const people = { Brewline: ['#E91916', 'broadcaster'], ModBot: ['#00FF7F', 'moderator'], mira_codes: ['#8A2BE2'], tobi: ['#1E90FF'], nightowl_dev: ['#FF7F50'], kettle: [], lea_rs: ['#2E8B57'], pixelpush: ['#DAA520'], sam_k: ['#5F9EA0'] }
+const said = [
+  ['tobi', 'is that Compose running on Android 8?'],
+  ['mira_codes', 'the radar map is so clean sipHeart'],
+  ['nightowl_dev', 'what font is that?'],
+  ['Brewline', 'Inter for the text, JetBrains Mono for numbers'],
+  ['kettle', 'sipGrin sipGrin sipGrin'],
+  ['lea_rs', 'how do you read the chat without a token?'],
+  ['Brewline', 'anonymous IRC, read only'],
+  ['pixelpush', 'first time here, love the coffee colours'],
+  ['ModBot', 'Be kind in chat. Links need a mod.'],
+  ['tobi', 'does the page switch by itself when you go live?'],
+  ['mira_codes', 'yes, focusWhen on the live key sipHeart'],
+  ['sam_k', 'the tiles at the bottom are a nice touch'],
+  ['nightowl_dev', 'raid squad still here sipGrin'],
+  ['kettle', 'can it show my printer too?'],
+  ['Brewline', 'it already does, look at the infra page'],
+  ['lea_rs', 'ok I am building one this weekend'],
+]
+const chat = []
+let spoken = 0
+const say = () => {
+  const [user, text] = said[spoken++ % said.length]
+  const [color, badge] = people[user] ?? []
+  chat.push({ id: `m${spoken}`, user, ...(color && { color }), ...(badge && { badge }), text, ...emote(text) })
+  if (spoken === 9) chat.push({ id: 'sub', user: 'pixelpush', notice: "pixelpush subscribed at Tier 1. They've subscribed for 3 months!", text: 'keep it up sipHeart', ...emote('keep it up sipHeart') })
+  chat.splice(0, Math.max(0, chat.length - 30))
+}
+for (let i = 0; i < 12; i++) say()
+const pushChat = () => live('chat', { chat })
+await pushStream()
+await pushChat()
+const chatter = setInterval(() => {
+  say()
+  pushChat().catch(() => {})
+}, 2500)
+
 pushSessions()
 pushLights()
 pushMusic()
@@ -356,15 +481,18 @@ const timer = setInterval(async () => {
   await pushCpu().catch(() => {})
   Object.assign(print, { progress: Math.min(0.99, print.progress + 0.004), elapsed: print.elapsed + 30 })
   await pushPrint().catch(() => {})
+  audience.push(Math.max(40, audience.at(-1) + Math.round((Math.random() - 0.45) * 12)))
+  await pushStream().catch(() => {})
 }, 4000)
 
 console.log('Demo running on', base, '- Ctrl+C restores the panel')
 process.on('SIGINT', async () => {
   clearInterval(timer)
+  clearInterval(chatter)
   agents.close()
   home.close()
   art.close()
-  for (const id of ['infra', 'agents', 'home', 'code', 'workshop']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
+  for (const id of ['infra', 'agents', 'home', 'code', 'workshop', 'stream']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
   process.exit(0)

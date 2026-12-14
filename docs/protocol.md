@@ -37,7 +37,7 @@ For one-off pushes. A body that is not JSON is stored as a string.
 
 | Shape | Drawn as |
 |---|---|
-| Array of objects, or `{"items": [...]}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it. A row with `more` opens a sheet when tapped (below). At the bottom of a page column, the rows that do not fit are left out, so a source can send more than a card holds |
+| Array of objects, or `{"items": [...], "empty"}` | List. A row reads `title`/`name`/`label`, `subtitle`/`project`, `activity`/`detail`, `status`/`state`; `needsYou`/`alert` pins and highlights it; `color` (`#RRGGBB`) replaces the status colour. A row with `more` opens a sheet when tapped (below). At the bottom of a page column, the rows that do not fit are left out, so a source can send more than a card holds. `empty` is shown when there is no row |
 | Number, or `{"value", "unit", "label"}` | Big stat |
 | `{"value", "label", "items": [...]}` | Stat above a list |
 | `{"series": [{"name", "points": [[epochMs, value], ...]}], "unit", "label"}` | Line chart; `unit` is `%`, `bytes` or any text |
@@ -48,6 +48,8 @@ For one-off pushes. A body that is not JSON is stored as a string.
 | `{"print": {"state", "label", "file", "thumbnail", "progress", "elapsed", "left", "layer", "layers", "message", "temps": [{"name", "value", "target"}]}}` | 3D print: thumbnail, progress (0 to 1), time left and when it ends, temperatures. `state` is Klipper's (`printing`, `paused`, `complete`, `error`…); times in seconds |
 | `{"condition", "temperature", "unit", "humidity", "wind", "forecast": [{"t", "day", "condition", "high", "low"}]}` | Weather; `day` overrides the day name |
 | `{"map": {"lat", "lon", "zoom", "tiles", "labels", "tileSize", "scale", "overlay": [{"t", "tiles"}], "overlayMaxZoom", "faint", "attribution"}, "label"}` | Map centred on a point, marked. `tiles`, `labels` and each overlay frame are `{z}/{x}/{y}` tile URLs drawn at `scale` times `tileSize` px (256); the overlay frames loop (`t` in epoch ms), stretched from `overlayMaxZoom`, under the labels. `faint` (`#RRGGBB`) recolours the overlay's translucent pixels. Grows like a chart at the bottom of a column |
+| `{"broadcast": {"live", "channel", "title", "category", "since", "viewers", "peak", "image", "avatar", "history"}}` | Stream: preview `image` with a LIVE pill and the time since `since` (epoch ms), then the viewers at each poll (`history`) as a curve that grows like a chart. Offline, the curve is the last stream's |
+| `{"chat": [{"id", "user", "color", "badge", "text", "emotes": [{"from", "to", "image"}], "action", "notice"}]}` | Chat, oldest first: the latest messages that fit, the newest at the bottom. `emotes` replace `text` from `from` to `to` (UTF-16 offsets, end excluded) with a picture; `badge` is `broadcaster`, `moderator` or `vip`; `action` is a `/me`; `notice` is a line from the service (a sub, a raid) shown above the user's `text` |
 | String | Text |
 | Any other object | Key/value table |
 
@@ -73,13 +75,18 @@ A `status` of `working`, `up`, `ok` or `passing` is green; `waiting`, `warning` 
 ## Pages
 
 ```json
-[{"id": "today", "title": "Today", "columns": 2, "widgets": [
-  {"source": "<source id>", "key": "<key>", "title": "<optional>", "span": "full"}
+[{"id": "today", "title": "Today", "columns": 2, "focusWhen": {"source": "<source id>", "key": "<key>"}, "widgets": [
+  {"source": "<source id>", "key": "<key>", "title": "<optional>", "span": "full", "column": 1}
 ]}]
 ```
 
 `span` is optional: `"tile"` sums the value up in a small tile in the row under the columns (a number, or one dot per
-list item with a count by status); `"full"` takes a whole row.
+list item with a count by status); `"full"` takes a whole row. `column` (from 1) pins a widget to a column; the others
+go to the shortest one.
+
+`focusWhen` brings the page forward while that value is on (`true`, a non-zero number, `"on"` or `"live"`); rotation
+then comes back to it instead of moving on. A Twitch page with `{"source": "twitch", "key": "live"}` shows up when the
+stream starts.
 
 ## Settings
 
