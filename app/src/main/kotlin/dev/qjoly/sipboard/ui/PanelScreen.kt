@@ -53,8 +53,8 @@ import dev.qjoly.sipboard.Source
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
-// Pages wrap around: the pager runs over a large virtual range mapped back onto the pages.
-private const val LOOPS = 1000
+// Pages wrap around over a virtual range that rotation can't exhaust; 1000 loops ran out after ~8 h.
+private const val VIRTUAL_PAGES = Int.MAX_VALUE
 
 /** A composed page, or the automatic page of one source. */
 private sealed interface Screen {
@@ -108,7 +108,7 @@ fun PanelScreen() {
                 return@Column
             }
 
-            val pager = rememberPagerState(initialPage = LOOPS / 2 * pages.size) { LOOPS * pages.size }
+            val pager = rememberPagerState(initialPage = VIRTUAL_PAGES / 2 / pages.size * pages.size) { VIRTUAL_PAGES }
             val index = pager.currentPage % pages.size
             val reading = Sheet.open != null
             LaunchedEffect(pager, settings.rotate, settings.rotateSeconds, pages.size, lastTouch, pager.settledPage, reading) {
