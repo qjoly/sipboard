@@ -55,8 +55,10 @@ fun PageTile(widget: Widget, value: JsonElement?, modifier: Modifier = Modifier)
         val number = text("value") ?: (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
         when {
             value == null -> Text("Waiting for ${widget.source}…", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-            number != null -> Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(grouped(number), color = statusTint(text("status")), fontSize = 32.sp, fontWeight = FontWeight.SemiBold, fontFamily = Inter, maxLines = 1)
+            number != null -> Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A long number and its unit share a narrow tile: "10.2 req/s".
+                val size = if (grouped(number).length + (text("unit")?.length ?: 0) > 8) 26.sp else 32.sp
+                Text(grouped(number), color = statusTint(text("status")), fontSize = size, fontWeight = FontWeight.SemiBold, fontFamily = Inter, maxLines = 1)
                 text("unit")?.let { Text(it, color = Palette.muted, fontSize = 15.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp)) }
                 // The first item that waits on you says what the number is about; else the label, unless it is the title.
                 val first = items?.filter { it.flag("needsYou") || it.flag("alert") }

@@ -37,10 +37,17 @@ await http('PUT', '/v1/pages', [
   },
   {
     id: 'demo-infra', title: 'Infra', columns: 3, widgets: [
-      { source: 'infra', key: 'cpu', title: 'CPU' },
-      { source: 'infra', key: 'memory', title: 'Memory' },
-      { source: 'infra', key: 'alerts', title: 'Alerts' },
-      { source: 'workshop', key: 'print', title: 'Printer' },
+      { source: 'infra', key: 'alerts', title: 'Alerts', column: 1 },
+      { source: 'infra', key: 'disks', title: 'Disks', column: 1 },
+      { source: 'infra', key: 'cpu', title: 'CPU by cluster', column: 2 },
+      { source: 'infra', key: 'memory', title: 'Memory by cluster', column: 2 },
+      { source: 'workshop', key: 'print', title: 'Printer', column: 3 },
+      { source: 'infra', key: 'argocd', title: 'ArgoCD', span: 'tile' },
+      { source: 'infra', key: 'restarts', title: 'Restarts 24 h', span: 'tile' },
+      { source: 'infra', key: 'backups', title: 'Backups', span: 'tile' },
+      { source: 'infra', key: 'ceph', title: 'Ceph', span: 'tile' },
+      { source: 'infra', key: 'certs', title: 'Certificates', span: 'tile' },
+      { source: 'infra', key: 'traffic', title: 'Traffic', span: 'tile' },
     ],
   },
   {
@@ -52,6 +59,18 @@ await http('PUT', '/v1/pages', [
       { source: 'series', key: 'missing', title: 'Missing', span: 'tile' },
       { source: 'series', key: 'queue', title: 'Downloads', span: 'tile' },
       { source: 'series', key: 'disk', title: 'Disk', span: 'tile' },
+    ],
+  },
+  {
+    id: 'demo-movies', title: 'Movies', columns: 3, widgets: [
+      { source: 'media', key: 'playing', title: 'Now playing', column: 1 },
+      { source: 'movies', key: 'upcoming', title: 'Coming up', column: 2 },
+      { source: 'media', key: 'newMovies', title: 'Recently added', column: 3 },
+      { source: 'media', key: 'streams', title: 'Streams', span: 'tile' },
+      { source: 'media', key: 'bandwidth', title: 'Bandwidth', span: 'tile' },
+      { source: 'movies', key: 'queue', title: 'Downloads', span: 'tile' },
+      { source: 'movies', key: 'missing', title: 'Missing', span: 'tile' },
+      { source: 'media', key: 'movies', title: 'Library', span: 'tile' },
     ],
   },
   {
@@ -330,25 +349,59 @@ const pushRadar = async () => {
 }
 await pushRadar().catch(() => {})
 
-// ── Infra: plain HTTP, the way a script on a server would push.
+// ── Infra: plain HTTP, the way the grafana and signoz connectors publish it.
 const post = (key, value) => http('POST', `/v1/sources/infra/state/${key}?name=Infra&kind=homelab`, value)
 const now = Date.now()
 const wave = (i, base, amp, period, noise) => base + amp * Math.sin(i / period) + noise * Math.sin(i * 1.7) * Math.cos(i / 3)
-// The CPU line scrolls: each push shifts the wave by one point.
+// The CPU lines scroll: each push shifts the waves by one point.
 let phase = 0
-const cpu = () => Array.from({ length: 180 }, (_, i) => [Date.now() - (179 - i) * 2 * MIN, Math.max(2, wave(i + phase, 34, 14, 14, 6))])
-const memory = ['api', 'db', 'cache'].map((name, s) => ({
+const cpu = () => [['core', 62, 14], ['edge', 21, 6], ['lab', 38, 12]].map(([name, base, amp], s) => ({
   name,
-  points: Array.from({ length: 180 }, (_, i) => [now - (180 - i) * 2 * MIN, (1.2 + s * 0.9 + 0.25 * Math.sin(i / (20 + s * 7))) * 1024 ** 3]),
+  points: Array.from({ length: 180 }, (_, i) => [Date.now() - (179 - i) * 2 * MIN, Math.min(100, Math.max(2, wave(i + phase + s * 23, base, amp, 13 + s * 5, 5)))]),
 }))
-const pushCpu = () => post('cpu', { label: 'Last 6 hours', unit: '%', series: [{ name: 'cpu', points: cpu() }] })
+const memory = [['core', 71, 5], ['edge', 38, 3], ['lab', 54, 6]].map(([name, base, amp], s) => ({
+  name,
+  points: Array.from({ length: 180 }, (_, i) => [now - (180 - i) * 2 * MIN, base + amp * Math.sin(i / (24 + s * 9))]),
+}))
+const pushCpu = () => post('cpu', { unit: '%', series: cpu() })
 await pushCpu()
-await post('memory', { label: 'Last 6 hours', unit: 'bytes', series: memory })
+await post('memory', { unit: '%', series: memory })
 await post('alerts', {
   value: 1, label: 'Firing alerts', items: [
     { id: 'backup', title: 'Nightly backup failed', subtitle: 'nas', status: 'critical', detail: 'since 25 min' },
   ],
 })
+await post('disks', {
+  empty: 'No disk data',
+  items: [
+    ['core /var', 'core · 12.4 GB free', 88],
+    ['postgres/data', 'core · 21.7 GB free', 79],
+    ['nas /tank', 'nas · 1.62 TB free', 64],
+    ['edge /', 'edge · 38.2 GB free', 52],
+    ['search/index', 'lab · 9.1 GB free', 47],
+    ['lab /var', 'lab · 61.5 GB free', 33],
+  ].map(([title, subtitle, fill]) => ({ title, subtitle, status: `${fill}%`, ...(fill >= 85 && { needsYou: true }) })),
+})
+await post('argocd', {
+  empty: 'All synced',
+  items: [
+    { title: 'billing', subtitle: 'core · default', status: 'OutOfSync', needsYou: true },
+    { title: 'search', subtitle: 'lab · default', status: 'Progressing' },
+  ],
+})
+await post('restarts', {
+  empty: 'No restart',
+  items: [
+    { title: 'search-indexer-0', subtitle: '14 restarts · lab · search', status: 'Crashloop', needsYou: true },
+    { title: 'mail-relay-6f9c', subtitle: '2 restarts · core · mail', status: 'Restarted' },
+  ],
+})
+await post('backups', { value: '7.5', unit: 'h', status: 'ok' })
+await post('ceph', { value: 'OK', status: 'ok' })
+await post('certs', { value: 0, label: 'not ready' })
+let requests = 12.4
+const pushTraffic = () => post('traffic', { value: requests.toFixed(1), unit: 'req/s' })
+await pushTraffic()
 
 // ── Code: pull requests to review and CI on main, the way the github connector publishes them.
 const code = (key, value) => http('POST', `/v1/sources/code/state/${key}?name=GitHub&kind=github`, value)
@@ -523,6 +576,58 @@ await show('health', {
 await show('missing', { value: 12, label: 'aired, not downloaded' })
 await show('disk', { value: '1.4', unit: 'TB', label: 'free on /tv' })
 
+// ── Movies: the way the radarr and plex connectors publish them, under other ids than theirs.
+const film = (key, value) => http('POST', `/v1/sources/movies/state/${key}?name=Radarr&kind=radarr`, value)
+const plex = (key, value) => http('POST', `/v1/sources/media/state/${key}?name=Plex&kind=plex`, value)
+const release = (days) => {
+  if (days < 2) return days === 0 ? 'Today' : 'Tomorrow'
+  const d = new Date(today + days * day)
+  return days < 7 ? d.toLocaleDateString('en-GB', { weekday: 'short' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+await film('upcoming', {
+  empty: 'No release in the next 30 days',
+  items: [
+    { title: 'Paper Comets', subtitle: `Digital · ${release(0)}`, status: 'Downloading' },
+    { title: 'Northern Static', subtitle: `Digital · ${release(0)}`, status: 'Missing' },
+    { title: 'The Salt Road', subtitle: `In cinemas · ${release(1)}` },
+    { title: 'Quiet Engines', subtitle: `Digital · ${release(3)}` },
+    { title: 'Midnight Ferry', subtitle: `Physical · ${release(5)}` },
+    { title: 'Glass Orchard', subtitle: `In cinemas · ${release(12)}` },
+  ],
+})
+await film('queue', {
+  empty: 'Nothing downloading',
+  items: [
+    { id: 1, title: 'Paper Comets', subtitle: '63% · 12m · WEBDL-1080p', detail: '2026', status: 'Downloading' },
+    { id: 2, title: 'Lantern Bay', subtitle: 'Bluray-2160p', detail: '2025', status: 'Queued' },
+  ],
+})
+await film('missing', { value: 3, label: 'released, not downloaded' })
+const viewers = [
+  { id: 's1', title: 'Copper & Pine · S01E03', user: 'sam', done: 42, decision: 'Direct play', detail: 'Glaze', status: 'Playing' },
+  { id: 's2', title: 'The Last Lighthouse', user: 'mira', done: 77, decision: 'Transcode', detail: '2019', status: 'Playing' },
+  { id: 's3', title: 'Orbit Street · S02E09', user: 'alex', done: 18, decision: 'Direct stream', detail: 'Perigee', status: 'Paused' },
+]
+const pushPlaying = () => plex('playing', {
+  empty: 'Nothing playing',
+  items: viewers.map(({ user, done, decision, ...v }) => ({ ...v, subtitle: `${user} · ${done}% · ${decision}` })),
+})
+await pushPlaying()
+await plex('streams', { value: 3, label: '1 transcoding' })
+await plex('bandwidth', { value: '31', unit: 'Mbps', label: 'out to players' })
+await plex('newMovies', {
+  empty: 'No movie yet',
+  items: [
+    ['The Last Lighthouse', 2019, '2 h ago', '4K'],
+    ['Saltwater Kings', 2024, '1 d ago', '1080p'],
+    ['Kettle & Smoke', 2023, '2 d ago', '1080p'],
+    ['A Field of Antennas', 2025, '4 d ago', '4K'],
+    ['Copperline', 2021, '6 d ago', '1080p'],
+    ['The Paper Tide', 2018, '9 d ago', 'SD'],
+  ].map(([title, year, ago, status], i) => ({ id: `m${i}`, title, subtitle: `${year} · ${ago}`, status })),
+})
+await plex('movies', { value: 1284, label: 'movies' })
+
 pushSessions()
 pushLights()
 pushMusic()
@@ -545,6 +650,10 @@ const timer = setInterval(async () => {
   await pushPrint().catch(() => {})
   downloads.forEach((d) => d.progress !== undefined && (d.progress = Math.min(99, d.progress + 1)))
   await pushQueue().catch(() => {})
+  viewers.forEach((v) => v.status === 'Playing' && (v.done = Math.min(99, v.done + 1)))
+  await pushPlaying().catch(() => {})
+  requests = Math.max(6, requests + (Math.random() - 0.5) * 2)
+  await pushTraffic().catch(() => {})
   audience.push(Math.max(40, audience.at(-1) + Math.round((Math.random() - 0.45) * 12)))
   await pushStream().catch(() => {})
 }, 4000)
@@ -556,7 +665,7 @@ process.on('SIGINT', async () => {
   agents.close()
   home.close()
   art.close()
-  for (const id of ['infra', 'agents', 'home', 'code', 'workshop', 'stream', 'series']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
+  for (const id of ['infra', 'agents', 'home', 'code', 'workshop', 'stream', 'series', 'movies', 'media']) await http('DELETE', `/v1/sources/${id}`).catch(() => {})
   await http('PUT', '/v1/pages', before.pages).catch(() => {})
   await http('PUT', '/v1/settings', before.settings).catch(() => {})
   process.exit(0)

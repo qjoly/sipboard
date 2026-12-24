@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a rain radar map, a light switch, a music player), a Code page (notifications, agents with one opened to its detail sheet, tiles for reviews and mentions), an Infra page (live charts, alerts, a 3D print), a Series page (episodes coming up, downloads, recent imports) and a Twitch page (a live stream, its events and chat)" width="860">
+  <img src="assets/demo.gif" alt="Sipboard rotating between a Today page (agenda, weather, a rain radar map, a light switch, a music player), a Code page (notifications, agents with one opened to its detail sheet, tiles for reviews and mentions), an Infra page (alerts, disks, CPU and memory by cluster, a 3D print, health tiles), a Series page (episodes coming up, downloads, recent imports), a Movies page (Plex streams, releases coming up, recent additions) and a Twitch page (a live stream, its events and chat)" width="860">
 </p>
 
 Sipboard turns an old tablet into a panel that sits next to your coffee. Anything can feed it: a script
@@ -64,11 +64,12 @@ Values are drawn from the shape of their JSON, so a new source needs no change t
     <td><img src="assets/code.png" alt="Code page: GitHub notifications, agents, and tiles for reviews and mentions"></td>
   </tr>
   <tr>
-    <td><img src="assets/infra.png" alt="Infra page: CPU and memory charts, an alert and a 3D print"></td>
+    <td><img src="assets/infra.png" alt="Infra page: an alert, the fullest disks, CPU and memory by cluster, a 3D print, and tiles for ArgoCD, restarts, backups, Ceph, certificates and traffic"></td>
     <td><img src="assets/series.png" alt="Series page: episodes coming up, downloads with their progress and a blocked import, recent imports, and tiles for health, missing episodes, downloads and free space"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="assets/twitch.png" width="50%" alt="Twitch page: a live stream's preview and viewer curve, follows, subs and raids, the chat with emotes, and tiles for viewers, followers and subs"></td>
+    <td><img src="assets/movies.png" alt="Movies page: what plays on Plex with direct play or transcode, movies coming out, recent additions, and tiles for streams, bandwidth, downloads, missing movies and the library"></td>
+    <td><img src="assets/twitch.png" alt="Twitch page: a live stream's preview and viewer curve, follows, subs and raids, the chat with emotes, and tiles for viewers, followers and subs"></td>
   </tr>
 </table>
 
